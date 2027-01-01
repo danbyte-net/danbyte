@@ -215,6 +215,24 @@ export function rimWidth(w: number, h: number, thick = false): number {
     : Math.min(0.0012, Math.max(0.0004, e * 0.08))
 }
 
+/** A port this little behind the front (a keystone in a panel) has its rim
+ * drawn at the front with every port outlined: the plate would hide it. */
+const RIM_RECESS_M = 0.004
+
+/** How far out of its opening a port's rim is drawn (m). */
+export function rimOut(
+  pk: { front?: number; recess?: number },
+  lift: number,
+  outlined: boolean
+): number {
+  const recess = pk.recess ?? 0
+  return Math.max(
+    lift,
+    pk.front ?? 0,
+    outlined && recess <= RIM_RECESS_M ? recess : 0
+  )
+}
+
 /** How far each marker's rim may reach outside its opening (m) before it
  * touches a neighbour's: half the clear gap to the nearest marker on the
  * same face. `Infinity` for a marker with none. Ports that sit closer

@@ -12,6 +12,7 @@ import {
   whereText,
 } from "@/lib/rack-pathways"
 import { SortHeader } from "@/components/data-table"
+import { FillBadge } from "@/components/fill-badge"
 import { Badge } from "@/components/ui/badge"
 import { dash } from "@/components/cells/dash"
 import { actionsColumn } from "@/components/columns/actions-column"
@@ -28,6 +29,7 @@ export type RackPathwayColumnId =
   | "where"
   | "units"
   | "size"
+  | "full"
   | "fill"
   | "devices"
   | "cables"
@@ -57,6 +59,8 @@ export function SourceBadge({
 export function buildRackPathwayColumns(
   opts: {
     include?: RackPathwayColumnId[]
+    /** The rack they are on: their names link to their pages. */
+    rackId?: string
     actions?: ActionsColumnOpts<ResolvedPathway>
   } = {}
 ): ColumnDef<ResolvedPathway, unknown>[] {
@@ -72,11 +76,21 @@ export function buildRackPathwayColumns(
         const p = row.original
         return (
           <span className="flex items-center gap-2 whitespace-nowrap">
-            <span
-              className={p.hidden ? "text-muted-foreground" : "font-medium"}
-            >
-              {p.label}
-            </span>
+            {opts.rackId ? (
+              <Link
+                to="/racks/$id/pathways/$key"
+                params={{ id: opts.rackId, key: p.key }}
+                className={p.hidden ? "text-muted-foreground" : "link"}
+              >
+                {p.label}
+              </Link>
+            ) : (
+              <span
+                className={p.hidden ? "text-muted-foreground" : "font-medium"}
+              >
+                {p.label}
+              </span>
+            )}
             {p.hidden && (
               <Badge variant="secondary">{p.addon ? "Add-on" : "Hidden"}</Badge>
             )}
@@ -134,6 +148,17 @@ export function buildRackPathwayColumns(
           {sizeText(row.original) || dash}
         </span>
       ),
+    },
+    full: {
+      id: "full",
+      accessorFn: (p) => p.full_pct ?? -1,
+      header: ({ column }) => <SortHeader column={column} label="Fill" />,
+      cell: ({ row }) =>
+        row.original.full_pct == null ? (
+          dash
+        ) : (
+          <FillBadge share={row.original.full_pct / 100} />
+        ),
     },
     fill: {
       id: "fill",

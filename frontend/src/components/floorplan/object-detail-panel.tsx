@@ -6,6 +6,7 @@ import { Box, PanelRight, Waypoints } from "lucide-react"
 import { api } from "@/lib/api"
 import type {
   CabinetTilePanel,
+  DeviceFloorPose,
   DeviceTilePanel,
   FloorPlanCablePath,
   FloorPlanTile,
@@ -31,6 +32,7 @@ import { usePreviewKind } from "@/lib/preview-kind"
 
 import { endText } from "./cable-draw"
 import { tileName } from "./floor-canvas"
+import { RoomActionsSlot } from "./room-actions"
 
 /** A device, rack or cabinet tile's panel payload. */
 export function useTilePanel(
@@ -167,6 +169,7 @@ export function ObjectDetailPanel({
         )
       }
     >
+      {roomIn3d && <RoomActionsSlot tileId={tile.id} deviceId={deviceId} />}
       {q.isError ? (
         <QueryError error={q.error} />
       ) : !p ? (
@@ -180,6 +183,7 @@ export function ObjectDetailPanel({
           onPickCable={onPickCable}
           onContents={onContents}
           liveModel={!roomIn3d}
+          pose={deviceId ? null : tile}
         />
       )}
     </PanelShell>
@@ -223,6 +227,7 @@ export function PanelLayoutBody({
   onPickCable,
   onContents,
   liveModel = true,
+  pose,
 }: {
   p: ShownPanel
   cables?: TileCable[]
@@ -230,8 +235,10 @@ export function PanelLayoutBody({
   onContents?: () => void
   /** The preview may draw a live 3D model (not while the room is in 3D). */
   liveModel?: boolean
+  /** How the device hangs and is aimed on the plan. */
+  pose?: DeviceFloorPose | null
 }) {
-  const ctx: FieldCtx = { p, cables, onPickCable, onContents, liveModel }
+  const ctx: FieldCtx = { p, cables, onPickCable, onContents, liveModel, pose }
   const sections = layoutSections(p.layout.items)
     .map((s) => ({
       label: s.label,
@@ -264,6 +271,7 @@ interface FieldCtx {
   onPickCable?: (cableId: string) => void
   onContents?: () => void
   liveModel?: boolean
+  pose?: DeviceFloorPose | null
 }
 
 const pill = "h-4 px-1.5 text-[10px]"
@@ -404,6 +412,7 @@ function deviceField(
           deviceId={d.id}
           name={d.name}
           live={ctx.liveModel !== false}
+          pose={ctx.pose}
         />
       ) : null
     case "monitoring":
@@ -508,11 +517,13 @@ function DevicePreview({
   deviceId,
   name,
   live,
+  pose,
 }: {
   preview: NonNullable<DeviceTilePanel["preview"]>
   deviceId: string
   name: string
   live: boolean
+  pose?: DeviceFloorPose | null
 }) {
   const navigate = useNavigate()
   const photo = preview.front_image || preview.rear_image
@@ -546,6 +557,7 @@ function DevicePreview({
               model={model}
               sizeMm={preview}
               deviceId={deviceId}
+              pose={pose}
               className="h-44"
               onPort={(pk) => {
                 if (pk.port.kind === "interface" && pk.port.id)

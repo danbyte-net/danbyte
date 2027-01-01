@@ -195,6 +195,16 @@ describe("the cable to a hanging device", () => {
     const end = lead.entry[lead.entry.length - 1]
     expect(end[2]).toBeCloseTo(3.5 - DEFAULT_BODY.h / 2 - 0.018)
   })
+  it("starts at a camera's mounting and goes behind it", () => {
+    const cam = tile({
+      mount: "ceiling",
+      device: { id: "d", u_height: 0, camera: { joints: [], lenses: [] } },
+    } as unknown as Partial<SceneTile>)
+    const { entry } = mountedLead(scene, cam, "eth0")!
+    expect(entry[0]).toEqual([3.5, 3, 3.5])
+    // The tile's front, where it looks, is to -Z.
+    expect(entry.at(-1)![2]).toBeGreaterThan(3.55)
+  })
 })
 
 describe("the size of a hanging device's model", () => {

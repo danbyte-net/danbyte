@@ -14,19 +14,18 @@ import { api } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
 import type {
+  CameraAim,
   DeviceRole,
   FloorPlanLinkKind,
   FloorPlanRiserOption,
   FloorPlanTile,
   FloorTileStatus,
   FloorTileTypeOption,
-  FovAnchor,
   PowerPanelOption,
 } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { ColorPicker } from "@/components/ui/color-picker"
 import { Input } from "@/components/ui/input"
-import { Slider } from "@/components/ui/slider"
 import { BarIconButton, BarTip } from "@/components/map-toolbar"
 import { DevicePicker } from "@/components/device-picker"
 import { DynamicIcon } from "@/components/dynamic-icon"
@@ -40,6 +39,8 @@ import { RackPicker } from "@/components/rack-picker"
 import { cn } from "@/lib/utils"
 import { isTemp } from "./use-tile-edits"
 
+import { AimFields, FovFields } from "./camera-fields"
+import type { EditGesture } from "./camera-fields"
 import { CabinetLinkField } from "./cabinet-link-field"
 import { tileFill, tileHasFov, tileIsZone } from "./floor-canvas"
 import { mountPatch } from "./mounting"
@@ -63,75 +64,6 @@ const LINK_KIND_OPTIONS = [
   { value: "coolingsource", label: "Cooling source" },
   { value: "floorplan", label: "Floor plan (nested)" },
 ]
-
-/** A labelled FOV slider with a live value readout.
- *
- * The value sits beside the label rather than in a box: you're dragging against
- * the cone drawn on the plan, so the number is feedback, not an input. */
-/** fov_distance is a PositiveSmallIntegerField. */
-const FOV_DISTANCE_LIMIT = 32767
-
-function FovSlider({
-  label,
-  value,
-  min,
-  max,
-  step = 1,
-  unit,
-  onChange,
-  limit,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step?: number
-  unit: string
-  onChange: (value: number) => void
-  /** When set, a number box beside the value takes anything up to this;
-   *  the slider stretches to whatever was typed. */
-  limit?: number
-}) {
-  return (
-    <div>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-muted-foreground">{label}</span>
-        {limit ? (
-          <span className="flex items-center gap-1 text-[12px]">
-            <Input
-              type="number"
-              inputMode="numeric"
-              className="num h-6 w-16 px-1.5 text-right text-[12px]"
-              value={value}
-              min={min}
-              max={limit}
-              aria-label={label}
-              onChange={(e) => {
-                const v = Math.round(Number(e.target.value))
-                if (Number.isFinite(v) && v >= min) onChange(Math.min(v, limit))
-              }}
-            />
-            <span className="text-muted-foreground">{unit.trim()}</span>
-          </span>
-        ) : (
-          <span className="num text-[12px] font-medium">
-            {value}
-            {unit}
-          </span>
-        )}
-      </div>
-      <Slider
-        className="mt-1.5"
-        value={[value]}
-        min={min}
-        max={Math.max(max, value)}
-        step={step}
-        onValueChange={([v]) => onChange(v)}
-        aria-label={label}
-      />
-    </div>
-  )
-}
 
 /** A rack, a cabinet and a nested plan stand on the floor: linking one
  * takes the tile down. */
@@ -157,7 +89,16 @@ export function TileInspector({
   onFit,
   onDelete,
   onOpenContents,
+  gesture,
+  bearing,
+  handAim,
 }: {
+  /** How a view set by hand turns the camera. */
+  handAim?: CameraAim | null
+  /** The way a camera's lens looks now (plan degrees). */
+  bearing?: number
+  /** Makes a slider's drag one undo step. */
+  gesture?: EditGesture
   tile: FloorPlanTile
   planId: string
   /** The plan's site and cell size - a cabinet link reads both. */
@@ -187,6 +128,9 @@ export function TileInspector({
     }
     onChange({
       ...standing(kind),
+      ...(tile.linked?.id === id
+        ? {}
+        : { aim_pan: null, aim_tilt: null, aim_roll: null }),
       link_kind: kind,
       linked: {
         kind,
@@ -370,63 +314,21 @@ export function TileInspector({
         onChange={onMounting}
       />
 
+      <AimFields
+        tile={tile}
+        handAim={handAim}
+        onChange={onChange}
+        gesture={gesture}
+      />
+
       {tileHasFov(tile) && (
-        <div className="grid gap-2">
-          <span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
-            Field of view
-          </span>
-          <FormCheckbox
-            label={
-              <>
-                PTZ <span className="text-muted-foreground">- 360° ring</span>
-              </>
-            }
-            checked={tile.fov_ptz}
-            onChange={(v) => onChange({ fov_ptz: v })}
-            className="items-center text-[13px]"
-          />
-          {/* Sliders, not number boxes: these are all continuous physical
-              quantities you tune against the cone drawn on the plan, so dragging
-              with live feedback beats typing a number and re-reading the canvas. */}
-          <div className="grid gap-3">
-            {!tile.fov_ptz && (
-              <FovSlider
-                label="Direction"
-                value={tile.fov_direction ?? 0}
-                min={0}
-                max={359}
-                unit="°"
-                onChange={(v) => onChange({ fov_direction: v })}
-              />
-            )}
-            {!tile.fov_ptz && (
-              <FovSlider
-                label="Angle"
-                value={tile.fov_deg ?? 90}
-                min={10}
-                max={360}
-                step={5}
-                unit="°"
-                onChange={(v) => onChange({ fov_deg: v })}
-              />
-            )}
-            <FovSlider
-              label="Reach"
-              value={tile.fov_distance ?? 3}
-              min={1}
-              max={50}
-              limit={FOV_DISTANCE_LIMIT}
-              unit=" cells"
-              onChange={(v) => onChange({ fov_distance: v })}
-            />
-          </div>
-          <Field label="Emits from" hint="Click a dot">
-            <FovAnchorDice
-              value={tile.fov_anchor}
-              onChange={(a) => onChange({ fov_anchor: a })}
-            />
-          </Field>
-        </div>
+        <FovFields
+          tile={tile}
+          cellMm={cellMm}
+          bearing={bearing}
+          onChange={onChange}
+          gesture={gesture}
+        />
       )}
 
       <div className="grid gap-2">
@@ -767,53 +669,5 @@ function LinkTargetPicker({
       searchPlaceholder="Search plans…"
       emptyText="No other floor plans."
     />
-  )
-}
-
-/** Dice-5 anchor picker: five dots (corners + center) - click where the
- * FOV cone should emit from on the tile. */
-function FovAnchorDice({
-  value,
-  onChange,
-}: {
-  value: FovAnchor
-  onChange: (a: FovAnchor) => void
-}) {
-  const dots: { a: FovAnchor; cx: number; cy: number; label: string }[] = [
-    { a: "tl", cx: 12, cy: 12, label: "Top left" },
-    { a: "tr", cx: 44, cy: 12, label: "Top right" },
-    { a: "", cx: 28, cy: 28, label: "Center" },
-    { a: "bl", cx: 12, cy: 44, label: "Bottom left" },
-    { a: "br", cx: 44, cy: 44, label: "Bottom right" },
-  ]
-  return (
-    <svg
-      width={56}
-      height={56}
-      className="rounded-md border border-border bg-muted/30"
-      role="radiogroup"
-      aria-label="Cone anchor"
-    >
-      {dots.map((d) => (
-        <circle
-          key={d.a || "center"}
-          cx={d.cx}
-          cy={d.cy}
-          r={value === d.a ? 6 : 4}
-          className={cn(
-            "cursor-pointer transition-[r,fill]",
-            value === d.a
-              ? "fill-foreground"
-              : "fill-muted-foreground/35 hover:fill-muted-foreground"
-          )}
-          role="radio"
-          aria-checked={value === d.a}
-          aria-label={d.label}
-          onClick={() => onChange(d.a)}
-        >
-          <title>{d.label}</title>
-        </circle>
-      ))}
-    </svg>
   )
 }

@@ -50,6 +50,8 @@ import {
   hasCoolingData,
   hasPowerData,
 } from "@/lib/rack-capacity"
+import { FOV_DEG, FOV_REACH, lensesOf } from "./camera-view"
+import { tileHasFov } from "./canvas-geometry"
 import { MOUNT_LABEL, isMounted } from "./mounting"
 import { shownLink } from "./shown-link"
 
@@ -492,16 +494,20 @@ export const POPOVER_FIELDS: Record<string, PopoverField> = {
   fov: {
     label: "Coverage",
     render: ({ tile }) => {
-      if (!tile.fov_distance) return null
-      if (tile.fov_ptz)
+      if (!tileHasFov(tile)) return null
+      const lens = lensesOf(tile)?.lenses[0]
+      if (lens)
         return (
           <span className="num text-[11px]">
-            PTZ · {tile.fov_distance} cells
+            {lens.h}° × {lens.v}°
           </span>
         )
+      const reach = tile.fov_distance ?? FOV_REACH
+      if (tile.fov_ptz)
+        return <span className="num text-[11px]">PTZ · {reach} cells</span>
       return (
         <span className="num text-[11px]">
-          {tile.fov_deg ?? 0}° · {tile.fov_distance} cells
+          {tile.fov_deg ?? FOV_DEG}° · {reach} cells
           {tile.fov_direction != null ? ` @ ${tile.fov_direction}°` : ""}
         </span>
       )
@@ -789,6 +795,7 @@ export function TilePopover({
         />
       </PopoverAnchor>
       <PopoverContent
+        data-selection-card=""
         side={target?.below ? "bottom" : "top"}
         align="start"
         sideOffset={12}
@@ -857,18 +864,27 @@ export function TilePopover({
               ))}
               {loading && <Loading className="mt-1 min-h-16" />}
             </div>
-            {target?.pinned ? (
+            {target?.pinned && (
               <div className="shrink-0">{renderActions?.(ctx.tile)}</div>
-            ) : (
-              <p className="mt-2 shrink-0 text-[10px] text-muted-foreground">
-                Click to pin
-              </p>
             )}
           </>
         )}
       </PopoverContent>
     </Popover>
   )
+}
+
+/** The card to draw. A hover shows none while editing (the name is on the
+ * plan, a click opens the inspector, and a card would cover what is being
+ * moved), nor for the tile whose detail panel is open. A pinned one was
+ * asked for and always shows. */
+export function shownCard(
+  target: HoverTarget | null,
+  editing: boolean,
+  panelTileId?: string | null
+): HoverTarget | null {
+  if (!target || target.pinned) return target
+  return editing || target.tile.id === panelTileId ? null : target
 }
 
 /**

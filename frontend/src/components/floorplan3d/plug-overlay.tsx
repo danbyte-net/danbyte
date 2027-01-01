@@ -22,6 +22,8 @@ export const MARKER_RENDER_ORDER = 2
  *   their front face stands (m, in the markers' frame) and whether they
  *   are ghosted - the markers draw the wash there instead of at the cage
  *   mouth;
+ * - the model publishes the ports that lie inside its body, which have no
+ *   marker until a view uncovers them;
  * - the markers publish the hovered and selected ports, whose own parts
  *   stay solid while the rest ghost.
  *
@@ -32,6 +34,7 @@ export class PlugOverlayStore {
   private frontsMap: ReadonlyMap<string, number> = new Map()
   private ghostOn = false
   private solidSet: ReadonlySet<string> = new Set()
+  private insideSet: ReadonlySet<string> = new Set()
   private frontsSig = ""
   private solidSig = ""
   private listeners = new Set<() => void>()
@@ -73,6 +76,19 @@ export class PlugOverlayStore {
     this.solidSig = sig
     this.solidSet = new Set(list)
     this.bump()
+  }
+
+  /** The ports inside the model's body (inside-ports), which show no
+   * marker. */
+  setInside(ports: ReadonlySet<string>) {
+    const was = this.insideSet
+    if (ports.size === was.size && [...ports].every((p) => was.has(p))) return
+    this.insideSet = ports
+    this.bump()
+  }
+
+  get inside(): ReadonlySet<string> {
+    return this.insideSet
   }
 
   get fronts(): ReadonlyMap<string, number> {

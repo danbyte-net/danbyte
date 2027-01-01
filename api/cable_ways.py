@@ -25,6 +25,7 @@ accepted (``propose``) or is recorded when the cable's ends are set
 from __future__ import annotations
 
 import math
+import re
 import threading
 
 from django.db import transaction
@@ -658,16 +659,67 @@ def remeasure_paths(cable) -> None:
             write_length(cable, m["length_mm"])
 
 
-def counts_by_pathway(rack, cable_ids=None) -> dict[str, int]:
-    """``{pathway id: recorded ways through it}`` in ``rack`` (of the
-    cables ``cable_ids`` when given: the ones the reader may view)."""
+def way_diameter_mm(cable) -> float:
+    """A cable's outer diameter, else what its medium's usually is - the
+    drawing's numbers (way-geometry.ts ``wayDiameterMm``)."""
+    from .cable_types import outer_diameter
+
+    size = outer_diameter(cable)
+    if size:
+        return float(size)
+    t = (cable.type or "").lower()
+    if "power" in t:
+        return 8.0
+    if re.search(r"smf|mmf|fib|os[12]|om[1-5]|aoc", t):
+        return 3.0
+    if "dac" in t or "twinax" in t:
+        return 4.5
+    if "cat6a" in t or "cat7" in t or "cat8" in t:
+        return 7.5
+    if "cat5" in t:
+        return 5.5
+    if "stack" in t:
+        return 6.0
+    return 6.1
+
+
+def _usable_mm2(item: dict) -> float | None:
+    """What a manager or an entry holds at its fill limit; None for one with
+    no place in the rack (its kit no longer has it)."""
+    g = item["geo"]
+    if not g:
+        return None
+    if item["kind"] == "entry":
+        w, d = g.get("w") or 0, g.get("d") or 0
+    else:
+        wall = 2 * g["wall"]
+        across = g["z1"] - g["z0"] if item["kind"] == "horizontal" else g["x1"] - g["x0"]
+        w = item["inner_w_mm"] if item["inner_w_mm"] is not None else max(1, across - wall)
+        d = (item["inner_d_mm"] if item["inner_d_mm"] is not None
+             else max(1, g["y1"] - g["y0"] - wall))
+    return max(w * d, 1) * max(item["fill_limit_pct"], 1) / 100
+
+
+def load_by_pathway(rack, items, cable_ids) -> dict[str, dict]:
+    """``{pathway id: {cables, full_pct}}`` in ``rack`` for its resolved
+    ``items``: the recorded ways through each, of the cables ``cable_ids``
+    (the ones the reader may view), and how full they make it, in percent of
+    its fill limit."""
     from .models import CableWay
 
-    qs = CableWay.objects.filter(rack=rack, state="recorded")
-    if cable_ids is not None:
-        qs = qs.filter(cable_id__in=cable_ids)
-    out: dict[str, int] = {}
-    for hops in qs.values_list("hops", flat=True):
-        for pid in {h.get("pathway") for h in hops or [] if h.get("pathway")}:
-            out[pid] = out.get(pid, 0) + 1
+    through: dict[str, list[float]] = {}
+    for way in (CableWay.objects.filter(rack=rack, state="recorded", cable_id__in=cable_ids)
+                .select_related("cable__cable_type")):
+        size = way_diameter_mm(way.cable)
+        for pid in {h.get("pathway") for h in way.hops or [] if h.get("pathway")}:
+            through.setdefault(pid, []).append(size)
+    out = {}
+    for it in items:
+        if not it["id"] or it["kind"] == "channel":
+            continue
+        sizes = through.get(it["id"], [])
+        used = sum(math.pi * s * s / 4 for s in sizes)
+        usable = _usable_mm2(it)
+        out[it["id"]] = {"cables": len(sizes),
+                         "full_pct": round(100 * used / usable) if usable else None}
     return out

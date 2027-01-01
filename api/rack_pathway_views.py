@@ -92,7 +92,13 @@ def _uuid(params, name):
 def item_doc(it: dict) -> dict:
     """A resolved pathway as the API gives it."""
     out = {k: v for k, v in it.items() if k not in ("accessory_type", "device")}
-    out["accessory_type"] = _ref(it.get("accessory_type"))
+    acc = it.get("accessory_type")
+    out["accessory_type"] = _ref(acc)
+    # The part's faces, for the rack elevation.
+    if it["kind"] == "horizontal":
+        out["images"] = {f: getattr(acc, f"{f}_image").url
+                         if acc is not None and getattr(acc, f"{f}_image") else None
+                         for f in ("front", "rear")}
     out["device"] = _ref(it.get("device"))
     return out
 
@@ -168,7 +174,7 @@ class RackPathwayViewSet(TenantScopedViewSet):
                 if rack.rack_type_id else None)
             fr = rp.Frame.of_rack(rack)
             devices = self._devices(rack, items, tenant)
-            cables = self._cables(rack, tenant)
+            loads = self._loads(rack, items, tenant)
         else:
             qs = rbac.restrict_queryset(RackType.objects.filter(tenant=tenant), request.user,
                                         tenant, "racktype", "view")
@@ -178,14 +184,16 @@ class RackPathwayViewSet(TenantScopedViewSet):
             items = rp.resolve_type(rt, rows=rp.rows_of(rows.filter(rack_type=rt)))
             fr = rp.Frame.of_type(rt)
             devices = {}
-            cables = None
+            loads = None
         docs = []
         for it in items:
             d = item_doc(it)
             if it["kind"] == "channel":
                 d["devices"] = devices.get(it["id"], [])
-            if cables is not None:
-                d["cables"] = cables.get(it["id"], 0) if it["id"] else 0
+            if loads is not None:
+                load = loads.get(it["id"]) or {"cables": 0, "full_pct": 0}
+                d["cables"] = load["cables"]
+                d["full_pct"] = None if it["kind"] == "channel" else load["full_pct"]
             docs.append(d)
         return Response({
             "frame": fr.frame, "kit": _ref(fr.kit), "units": [fr.start, fr.top_unit],
@@ -208,14 +216,14 @@ class RackPathwayViewSet(TenantScopedViewSet):
             out.setdefault(str(d.mount_pathway_id), []).append({"id": str(d.pk), "name": d.name})
         return out
 
-    def _cables(self, rack, tenant) -> dict[str, int] | None:
-        """``{pathway id: cables}`` - the recorded cable ways through each of
-        the rack's pathways (api.cable_ways), of the cables the reader may
+    def _loads(self, rack, items, tenant) -> dict[str, dict] | None:
+        """The recorded cable ways through each of the rack's pathways and how
+        full they make it (api.cable_ways), of the cables the reader may
         view; None without a grant on cable ways."""
         from auth_api import rbac
 
         from .cable_scope import restrict_cables
-        from .cable_ways import counts_by_pathway
+        from .cable_ways import load_by_pathway
         from .models import Cable, CableWay
 
         if not rbac.has_action(self.request.user, tenant, "cableway", "view"):
@@ -224,7 +232,7 @@ class RackPathwayViewSet(TenantScopedViewSet):
                                       self.request.user, tenant, "cableway", "view")
         ids = restrict_cables(Cable.objects.filter(tenant=tenant, pk__in=ways.values("cable_id")),
                               self.request.user, tenant, "view").values_list("pk", flat=True)
-        return counts_by_pathway(rack, cable_ids=list(ids))
+        return load_by_pathway(rack, items, list(ids))
 
     @extend_schema(request=OpenApiTypes.OBJECT, responses=RackPathwaySerializer)
     @action(detail=False, methods=["post"])

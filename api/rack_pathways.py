@@ -287,19 +287,94 @@ def kit_summary(pathways: list[dict]) -> str:
     return f"pathways: {', '.join(parts)}."
 
 
-def manager_pathway(doc: dict) -> dict | None:
+def manager_pathway(doc: dict, *, horizontal: bool = False) -> dict | None:
     """A cable-manager accessory's ``path`` empty (spec §14): ``{kind,
-    inner_w_mm, inner_d_mm}``, or None without one."""
+    inner_w_mm, inner_d_mm}``, or None without one. A ``horizontal`` one
+    also gets where its channel is on the part: ``run``, the channel's
+    middle ``at`` and its size ``s`` (length - null when the model doesn't
+    say -, depth, height), and ``passes``, its openings (``manager_passes``).
+    Both in millimetres on the part: ``x`` right of its middle seen from its
+    front, ``y`` behind the front of its ears, ``z`` above its bottom."""
+    from .model_anchors import _world
     from .rack_kits import part_name
 
-    for n in doc.get("nodes") if isinstance(doc.get("nodes"), list) else []:
-        if part_name(str(n.get("name") or "")) != "path":
+    nodes = doc.get("nodes") if isinstance(doc.get("nodes"), list) else []
+    world = _world(doc) if horizontal else {}
+    for i, n in enumerate(nodes):
+        if not isinstance(n, dict) or part_name(str(n.get("name") or "")) != "path":
             continue
         ex = n.get("extras") if isinstance(n.get("extras"), dict) else {}
-        return {"kind": _subkind(ex.get("danbyte_kind"), "vertical") or "channel",
-                "inner_w_mm": _mm(ex.get("danbyte_inner_w")),
-                "inner_d_mm": _mm(ex.get("danbyte_inner_d"))}
+        out = {"kind": _subkind(ex.get("danbyte_kind"), "vertical") or "channel",
+               "inner_w_mm": _mm(ex.get("danbyte_inner_w")),
+               "inner_d_mm": _mm(ex.get("danbyte_inner_d"))}
+        h, d = _size(ex, "inner_w"), _size(ex, "inner_d")
+        if i in world and h and d:
+            out["run"] = {"at": _place_mm(world[i]), "s": [_size(ex, "len_mm") or None, d, h]}
+            passes = manager_passes(nodes, world)
+            if passes:
+                out["passes"] = passes
+        return out
     return None
+
+
+#: An opening a cable takes through a manager: ``pass:<where>:<n>``.
+PASS = re.compile(r"^pass:([a-z0-9][a-z0-9-]*)(?::([a-z0-9][a-z0-9-]*))?$")
+PASS_KINDS = ("finger", "d-ring", "brush", "hole")
+PASS_OPEN = ("front", "rear", "top", "bottom")
+#: The most openings kept of one part.
+PASS_MAX = 200
+
+
+def _size(ex: dict, field: str) -> float:
+    n = _num(ex.get(f"danbyte_{field}"))
+    return round(n, 2) if n is not None and 0 < n <= SIZE_MAX else 0.0
+
+
+def _place_mm(m) -> list[float]:
+    """A node's place on the part, in ``manager_pathway``'s axes."""
+    return [round(m[0][3] * 1000, 1), round(-m[2][3] * 1000, 1), round(m[1][3] * 1000, 1)]
+
+
+def manager_passes(nodes, world) -> list[dict]:
+    """A manager's openings from its ``pass:*`` empties, in
+    ``manager_pathway``'s axes: ``name``, ``kind``, the middle ``at``, the
+    size ``s`` along x, y and z, the way ``out`` as a unit vector, and where
+    given the metal's edge radius ``r``, the opening's ``corner`` radius,
+    the side it is ``open`` to and the slit there (``gap`` wide, its middle
+    ``gap_at`` from the opening's). A size of 0 is an opening in no metal."""
+    from .rack_kits import part_name
+
+    out: list[dict] = []
+    for i, n in enumerate(nodes):
+        if i not in world or len(out) >= PASS_MAX:
+            continue
+        name = part_name(str(n.get("name") or ""))
+        ex = n.get("extras") if isinstance(n.get("extras"), dict) else {}
+        kind = str(ex.get("danbyte_kind") or "").strip().lower()
+        w, h = _size(ex, "w"), _size(ex, "h")
+        if not PASS.match(name) or kind not in PASS_KINDS or not w or not h:
+            continue
+        m = world[i]
+        # The empty's own X, Y (its way out) and Z on the part.
+        ax, ay, az = ([m[0][c], -m[2][c], m[1][c]] for c in range(3))
+        d = _size(ex, "d")
+        item = {
+            "name": name, "kind": kind, "at": _place_mm(m),
+            "s": [round(abs(ax[k]) * w + abs(ay[k]) * d + abs(az[k]) * h, 2) for k in range(3)],
+            "out": [round(v, 3) + 0.0 for v in ay],
+        }
+        for key, field in (("r", "r"), ("corner", "corner")):
+            if v := _size(ex, field):
+                item[key] = v
+        opened = str(ex.get("danbyte_open") or "").strip().lower()
+        if opened in PASS_OPEN:
+            item["open"] = opened
+            if gap := _size(ex, "gap"):
+                off = _num(ex.get("danbyte_gap_x")) or 0.0
+                item["gap"] = gap
+                item["gap_at"] = [round(v * off, 2) + 0.0 for v in ax]
+        out.append(item)
+    return out
 
 
 # ── what a frame has without a kit ──────────────────────────────────────────
@@ -700,6 +775,39 @@ def _default_open(it: dict, fr: Frame) -> str:
     return "inner"
 
 
+#: How far a part's front stands in front of the rail (mm): its ear plate
+#: (the 3D views' EAR_PLATE_MM).
+EAR_PLATE_MM = 2.0
+
+
+def _part_run(it: dict) -> dict | None:
+    """The channel on the part of a horizontal manager, when its model says
+    where it is and the manager isn't a device's or resized by hand."""
+    pw = getattr(it.get("accessory_type"), "pathway", None)
+    run = pw.get("run") if isinstance(pw, dict) else None
+    if not isinstance(run, dict) or it.get("device") is not None:
+        return None
+    if any(it[f] is not None and it[f] != pw.get(f) for f in ("inner_w_mm", "inner_d_mm")):
+        return None
+    return run
+
+
+def _run_place(it: dict, room: Room, run: dict) -> dict:
+    """The box of a horizontal manager's channel where its part has it, the
+    part screwed on from the front or, turned round, from the rear."""
+    (x, y, z), (length, d, h) = run["at"], run["s"]
+    if it["face"] == "rear":
+        x, cy = -x, room.rail_rear + EAR_PLATE_MM - y
+    else:
+        cy = room.rail_front - EAR_PLATE_MM + y
+    half = (length or room.opening) / 2
+    bottom = room.z_span(it["u_from"], it["u_to"] or it["u_from"])[0]
+    return {"x0": _r(x - half), "x1": _r(x + half), "y0": _r(cy - d / 2), "y1": _r(cy + d / 2),
+            "z0": _r(bottom + z - h / 2), "z1": _r(bottom + z + h / 2), "cx": _r(x),
+            "cy": _r(cy), "wall": 0.0, "open": "rear" if it["face"] == "rear" else "front",
+            "pitch_mm": None}
+
+
 def _place(it: dict, room: Room, ref: dict | None) -> dict | None:
     """The pathway's place in the rack (mm, ``Room``'s axes): a manager's
     box and the centre of its inner cross-section, an entry's opening, a
@@ -709,6 +817,9 @@ def _place(it: dict, room: Room, ref: dict | None) -> dict | None:
     if kind == "vertical" and it["side"] and it["u_from"] is not None:
         return _vertical_place(it, room, ref)
     if kind == "horizontal" and it["u_from"] is not None:
+        run = _part_run(it)
+        if run is not None:
+            return _run_place(it, room, run)
         d_in = float(it["inner_d_mm"] or 80)
         if it["face"] == "rear":
             y0, y1 = room.rail_rear, room.rail_rear + d_in
@@ -872,6 +983,11 @@ def label(it: dict) -> str:
         return " ".join(w for w in (word, side if it.get("surface") == "side" else "", tail) if w)
     if it["kind"] == "horizontal":
         u = f"U{it['u_from']}" if it.get("u_from") else ""
+        acc = it.get("accessory_type")
+        what = acc.name if acc is not None else ""
+        if what:
+            # What it is says more than where: the front is the usual side.
+            return " ".join(w for w in (what, u, face if face != "front" else "") if w)
         return " ".join(w for w in (u, face) if w) or "Horizontal"
     return it["key"]
 

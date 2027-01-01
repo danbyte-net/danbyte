@@ -46,3 +46,16 @@ export function prefersReducedMotion(): boolean {
     return false
   }
 }
+
+/**
+ * How far away something at `distance` looks: nearer while the view is
+ * zoomed in (walk-rig), so what is drawn in detail up close is drawn in
+ * detail through the zoom too.
+ */
+export function seenDistance(
+  camera: { userData: Record<string, unknown> },
+  distance: number
+): number {
+  const m = camera.userData.magnify
+  return typeof m === "number" ? distance / m : distance
+}

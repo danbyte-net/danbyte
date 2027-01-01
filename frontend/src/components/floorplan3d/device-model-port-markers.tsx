@@ -16,7 +16,7 @@ import * as THREE from "three"
 import type { FacePort, FacePorts } from "@/lib/api"
 import type { PortTransceiver } from "@/lib/port-plugs"
 import { fetchFacePortsBatched } from "@/lib/face-ports-batch"
-import { modelPortHex, portLocal } from "@/lib/model-ports"
+import { modelPortHex, outlinedPortHex, portLocal } from "@/lib/model-ports"
 import {
   MARKER_FILL_OPACITY,
   MARKER_FILL_OPACITY_OVER_PART,
@@ -24,6 +24,7 @@ import {
   markerBox,
   markerLook,
   markerShape,
+  rimOut,
   rimRoom,
   rimWidth,
   roundedRect,
@@ -181,51 +182,55 @@ export function ModelPortMarkers({
   )
   // Keyed on the names: the set is rebuilt on every render.
   const pluggedKey = plugged ? [...plugged].sort().join("\u0000") : ""
+  const inside = plugOverlay?.inside
   const closed = useMemo(
     () =>
-      ports.map((fp) => ({
-        port: fp,
-        part: fp.part,
-        at: portLocal(fp.p!, size),
-        normal: fp.n!,
-        // A recessed port (a stepped front, a jack under a ledge) reaches
-        // out to the model's box, or the device's own hit box takes it.
-        reach: Math.max(
-          pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
-            ? PLUG_REACH_M
-            : 0,
-          fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
-        ),
-        front: plugOverlay?.fronts.get(fp.name) ?? 0,
-        seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
-        shape: markerShape(
-          {
-            n: fp.n!,
-            s: fp.s,
-            u: fp.u,
-            r: fp.r,
-            o: fp.o,
-            kind: fp.kind,
-            type: fp.type,
-          },
-          size
-        ),
-      })),
+      ports
+        .filter((fp) => !inside?.has(fp.marker))
+        .map((fp) => ({
+          port: fp,
+          part: fp.part,
+          at: portLocal(fp.p!, size),
+          normal: fp.n!,
+          // A recessed port (a stepped front, a jack under a ledge) reaches
+          // out to the model's box, or the device's own hit box takes it.
+          reach: Math.max(
+            pluggedKey && pluggedKey.split("\u0000").includes(fp.name)
+              ? PLUG_REACH_M
+              : 0,
+            fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size)
+          ),
+          recess: fp.part ? 0 : depthToBox(portLocal(fp.p!, size), fp.n!, size),
+          front: plugOverlay?.fronts.get(fp.name) ?? 0,
+          seated: !!pluggedKey && pluggedKey.split("\u0000").includes(fp.name),
+          shape: markerShape(
+            {
+              n: fp.n!,
+              s: fp.s,
+              u: fp.u,
+              r: fp.r,
+              o: fp.o,
+              kind: fp.kind,
+              type: fp.type,
+            },
+            size
+          ),
+        })),
     // `frontsKey` stands for the overlay's fronts.
-    [ports, size, pluggedKey, frontsKey, plugOverlay]
+    [ports, inside, size, pluggedKey, frontsKey, plugOverlay]
   )
   const placed = useOnParts(closed, frame, turnShape)
   const hexes = useMemo(
     () =>
       placed.map((pk) =>
-        modelPortHex(
+        (outlineAll ? outlinedPortHex : modelPortHex)(
           pk.port,
           pk.port.kind === "interface"
             ? observed?.get(normalizePortName(pk.port.name))
             : undefined
         )
       ),
-    [placed, observed]
+    [placed, observed, outlineAll]
   )
   const index = useMemo(() => new Map(placed.map((pk, i) => [pk, i])), [placed])
   const lookOf = useCallback(
@@ -310,19 +315,22 @@ export function TemplatePortMarkers({
   outlineAll?: boolean
   frame?: THREE.Matrix4 | null
 }) {
+  const inside = usePlugOverlay()?.inside
   const closed = useMemo(
     () =>
-      ports.map((mp) => ({
-        port: mp,
-        part: mp.part,
-        at: portLocal(mp.p, size),
-        normal: mp.n,
-        shape: markerShape(
-          { n: mp.n, s: mp.s, u: mp.u, r: mp.r, o: mp.o, kind: mp.kind },
-          size
-        ),
-      })),
-    [ports, size]
+      ports
+        .filter((mp) => !inside?.has(mp.name))
+        .map((mp) => ({
+          port: mp,
+          part: mp.part,
+          at: portLocal(mp.p, size),
+          normal: mp.n,
+          shape: markerShape(
+            { n: mp.n, s: mp.s, u: mp.u, r: mp.r, o: mp.o, kind: mp.kind },
+            size
+          ),
+        })),
+    [ports, inside, size]
   )
   const placed = useOnParts(closed, frame, turnShape)
   const lookOf = useCallback(
@@ -408,6 +416,8 @@ interface Shaped {
   shape: MarkerShape
   /** How far out of the port its pick reaches (m): a seated plug's. */
   reach?: number
+  /** How far the port lies behind the device's front (m). */
+  recess?: number
   /** How far out of the opening the part seated in it ends (m): where
    * its wash moves to (plug-overlay). */
   front?: number
@@ -645,6 +655,7 @@ function MarkerMesh<TPick extends Shaped>({
           fillGeo={g.geo.fill}
           rimGeo={g.geo.rim}
           overPart={forward}
+          outlined={thickRim}
         />
       ))}
       {hot && (
@@ -670,6 +681,7 @@ function OpeningGroup({
   fillGeo,
   rimGeo,
   overPart = false,
+  outlined = false,
 }: {
   placed: readonly Shaped[]
   members: readonly number[]
@@ -680,6 +692,8 @@ function OpeningGroup({
   rimGeo: THREE.BufferGeometry
   /** The washes lie on ghosted parts: the stronger fill. */
   overPart?: boolean
+  /** Every port is outlined (rimOut). */
+  outlined?: boolean
 }) {
   const invalidate = useThree((s) => s.invalidate)
   const fillRef = useRef<THREE.InstancedMesh>(null)
@@ -696,10 +710,7 @@ function OpeningGroup({
       fill.setMatrixAt(j, pose(pk, LIFT_M + out, f, f))
       fill.setColorAt(j, _c.set(look.fill ?? "#000000"))
       const r = look.rim ? 1 : 0
-      rim.setMatrixAt(
-        j,
-        pose(pk, RIM_LIFT_M + Math.max(out, pk.front ?? 0), r, r)
-      )
+      rim.setMatrixAt(j, pose(pk, RIM_LIFT_M + rimOut(pk, out, outlined), r, r))
       rim.setColorAt(j, _c.set(look.rim ?? "#000000"))
     })
     for (const im of [fill, rim]) {
@@ -709,7 +720,7 @@ function OpeningGroup({
       im.computeBoundingSphere()
     }
     invalidate()
-  }, [placed, members, looks, lifts, invalidate])
+  }, [placed, members, looks, lifts, outlined, invalidate])
   return (
     <>
       <instancedMesh

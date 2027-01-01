@@ -43,19 +43,18 @@ const cam = (p: Partial<FloorPlanTile> = {}): FloorPlanTile =>
     ...p,
   }) as unknown as FloorPlanTile
 
-const wall = (points: Pt[], p: Partial<FloorPlanWall> = {}): FloorPlanWall =>
-  ({
-    id: `w${points.flat().join("_")}`,
-    label: "",
-    points,
-    height_mm: null,
-    thickness_mm: 100,
-    color: "",
-    openings: [],
-    created_at: "",
-    updated_at: "",
-    ...p,
-  })
+const wall = (points: Pt[], p: Partial<FloorPlanWall> = {}): FloorPlanWall => ({
+  id: `w${points.flat().join("_")}`,
+  label: "",
+  points,
+  height_mm: null,
+  thickness_mm: 100,
+  color: "",
+  openings: [],
+  created_at: "",
+  updated_at: "",
+  ...p,
+})
 
 const sectorArea = (r: number, deg: number) => (Math.PI * r * r * deg) / 360
 
@@ -83,9 +82,20 @@ describe("cameraSpec", () => {
 
   it("is null for a tile with no field of view", () => {
     expect(cameraSpec(cam({ tile_type: null }))).toBeNull()
-    expect(cameraSpec(cam({ fov_distance: null }))).toBeNull()
-    expect(cameraSpec(cam({ fov_deg: null }))).toBeNull()
-    expect(cameraSpec(cam({ fov_deg: null, fov_ptz: true }))).not.toBeNull()
+  })
+
+  it("gives a camera nobody has set a plain view out of its front", () => {
+    const spec = cameraSpec(
+      cam({
+        fov_deg: null,
+        fov_distance: null,
+        fov_direction: null,
+        orientation: 90,
+      })
+    )!
+    expect(spec.span).toBeCloseTo(Math.PI / 2)
+    expect(spec.range).toBe(3)
+    expect(spec.dir).toBeCloseTo(0)
   })
 })
 

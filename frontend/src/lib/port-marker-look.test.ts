@@ -10,6 +10,7 @@ import {
   lighten,
   markerLook,
   markerShape,
+  rimOut,
   rimRoom,
   rimWidth,
   roundedRect,
@@ -301,5 +302,17 @@ describe("an outline", () => {
 
   it("does not share a geometry with a plain box of its size", () => {
     expect(shapeKey(shape)).not.toBe(shapeKey({ ...shape, outline: undefined }))
+  })
+})
+
+describe("rimOut", () => {
+  it("draws a panel's rims at its front while every port is outlined", () => {
+    expect(rimOut({ recess: 0.002 }, 0, true)).toBe(0.002)
+    expect(rimOut({ recess: 0.002 }, 0, false)).toBe(0)
+  })
+
+  it("leaves a deep port's rim at its opening, a plug's before the plug", () => {
+    expect(rimOut({ recess: 0.02 }, 0, true)).toBe(0)
+    expect(rimOut({ recess: 0.002, front: 0.009 }, 0, true)).toBe(0.009)
   })
 })

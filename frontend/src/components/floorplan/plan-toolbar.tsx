@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import {
+  Cable,
   Ellipsis,
   Grid3x3,
   Image as ImageIcon,
@@ -16,6 +17,7 @@ import {
   BarButton,
   BarIconButton,
   BarMenuTrigger,
+  BarTip,
   BarToggle,
 } from "@/components/map-toolbar"
 import {
@@ -118,6 +120,7 @@ export function PlanToolbar({
   onSave: () => void
 }) {
   const { colorBy, showRacks, showObjects, setViewPref } = prefs
+  const cablesShown = view3d ? prefs.show3dCables : prefs.showCableLinks
   return (
     // A container, so the overflow into More follows the bar's own width
     // (the app sidebar open or not) rather than the window's.
@@ -142,6 +145,15 @@ export function PlanToolbar({
       >
         <Grid3x3 /> Grid
       </BarToggle>
+      <BarTip tip={cablesShown ? "Hide cables" : "Show cables"} shortcut="K">
+        <BarToggle
+          pressed={cablesShown}
+          className={WIDE_ONLY}
+          onClick={() => prefs.toggleCables(view3d)}
+        >
+          <Cable /> Cables
+        </BarToggle>
+      </BarTip>
       <div className="ml-auto flex items-center gap-2">
         {colorBy !== "type" && hasRacks && (
           <BarToggle
@@ -203,6 +215,12 @@ export function PlanToolbar({
               onCheckedChange={(v) => onShowGridChange(v)}
             >
               Grid
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              checked={cablesShown}
+              onCheckedChange={() => prefs.toggleCables(view3d)}
+            >
+              Cables
             </DropdownMenuCheckboxItem>
             {canEdit && <DropdownMenuSeparator />}
             {canEdit && backgroundControls && (

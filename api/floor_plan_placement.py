@@ -23,6 +23,7 @@ from rest_framework.exceptions import ValidationError
 
 from auth_api.people_scope import current as people_now
 
+from .cameras import camera_of
 from .models import (
     Cabinet,
     Device,
@@ -224,11 +225,14 @@ def placeable(plan, user, tenant, *, q="", kinds=None, near_room=None,
             "room": _ref(obj.room, "name", "code", "color"),
             "location": _ref(obj.location, "name"),
             "status": _ref(obj.status, "name", "color"),
-            "role": _ref(obj.role, "name", "color", "icon", "default_mount"),
+            "role": _ref(obj.role, "name", "color", "icon", "default_mount", "has_fov"),
             "photo": photos.get((kind, obj.pk)),
             # A device's measured size (its own, else its type's): a free
             # plan places it at its true footprint.
             "size_mm": obj.size_mm if kind == "device" else None,
+            # Its lenses and joints (api.cameras): a camera shows what it
+            # sees as soon as it is dropped.
+            "camera": camera_of(obj) if kind == "device" else None,
             "placed_count": where["count"],
             "placed_on": where["on"],
             "gps_cell": cell,

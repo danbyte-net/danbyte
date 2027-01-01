@@ -148,6 +148,7 @@ import { mountedLast } from "./canvas-geometry"
 import { MOUNT_RIM, mountedFace } from "./mounted-face"
 import { isMounted } from "./mounting"
 import { cameraViews, polygonPath } from "./camera-view"
+import type { ViewOptions } from "./camera-view"
 import type { ColorBy, RackFigures, TilePaint } from "./tile-paint"
 
 // The 2D plan as a standalone, light-themed SVG for the PDF export
@@ -226,7 +227,7 @@ export interface PlanSvgInput {
   mmPerPx?: number
   /** Display > Camera cones: each camera's view, cut short by the
    * walls (camera-view.ts) - `racksBlock` as Display > Racks block view. */
-  cameras?: { racksBlock: boolean }
+  cameras?: { racksBlock: boolean; room?: ViewOptions["room"] }
   /** Display > Callouts (Auto): names that do not fit in their tile go
    * along their row or in a callout, and rows from afar into their row
    * symbol or room summary, as on the canvas at the paper's scale. False
@@ -1765,6 +1766,7 @@ function planSvgBody({
     ? cameraViews(tiles, walls, {
         cellMm: plan.cell_mm,
         racksBlock: cameras.racksBlock,
+        room: cameras.room,
       })
     : []
   // Framed to the content: the view box, and the paper scale it gives, so

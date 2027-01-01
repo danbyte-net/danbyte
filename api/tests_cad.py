@@ -3,6 +3,7 @@ sanitiser profile, the plan's drawing endpoints (permissions and tenant
 isolation on each), media access, clone and file cleanup."""
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import shutil
@@ -38,6 +39,8 @@ from .svg_sanitize import (
 
 User = get_user_model()
 MEDIA = tempfile.mkdtemp(prefix="danbyte-cad-test-")
+# At exit: the parallel test processes share the folder.
+atexit.register(shutil.rmtree, MEDIA, ignore_errors=True)
 SVG = "{http://www.w3.org/2000/svg}"
 
 
@@ -58,11 +61,6 @@ def _layers(root) -> list[str]:
 
 @override_settings(MEDIA_ROOT=MEDIA, DANBYTE_CAD_CONVERTER="")
 class _Base(APITestCase):
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(MEDIA, ignore_errors=True)
-
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")
         self.tenant = Tenant.objects.create(org=org, name="Acme", slug="acme")

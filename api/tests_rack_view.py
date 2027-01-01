@@ -320,6 +320,12 @@ class FloorPlanSceneParityTests(_PinnedScene):
             "type_name": "Rack", "color": "#64748b", "is_zone": False,
             "perforated": False, "rack": None, "cabinet": None, "device": None,
             "hidden": False, "icon": "", "riser": False, "riser_to": [],
+            # Mountings and camera cones, added since.
+            "has_fov": False, "mount": "floor", "mount_height_mm": None,
+            "mount_drop_mm": None, "mount_tray": None, "mount_side": "under",
+            "mount_tilt": 0, "height_above_floor_mm": None,
+            "aim_pan": None, "aim_tilt": None, "aim_roll": None, "fov_deg": None,
+            "fov_direction": None, "fov_distance": None, "fov_ptz": False,
         }
         body = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/").json()
         self.assertTrue(body.pop("as_of"))
@@ -348,6 +354,7 @@ class FloorPlanSceneParityTests(_PinnedScene):
                  "label": "future", "kind": "other"},
             ],
             "trays": [],
+            "managers": {},
             "raised_floors": [],
             "walls": [],
         })
@@ -387,6 +394,7 @@ class RackSceneTests(_ViewerMixin, _PinnedScene):
         body = resp.json()
         # Only the rack's own view draws the cords between its devices.
         self.assertEqual(len(body.pop("cords")), 1)
+        self.assertEqual(body.pop("managers"), plan["managers"])
         self.assertEqual(body, plan["tiles"][0]["rack"])
         self.assertEqual(_without_ways(self, body), self.expected_rack())
 

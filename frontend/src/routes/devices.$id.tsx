@@ -15,6 +15,7 @@ import {
   FollowDialog,
   useCanFollow,
 } from "@/components/discovery/follow-dialog"
+import { roomRows, useDevicePlacements } from "@/components/device-room-fields"
 import { ShowOnFloorPlan } from "@/components/show-on-floor-plan"
 import { HScroll } from "@/components/table-scroll"
 import { PrintLabelMenuItem } from "@/components/print-label-button"
@@ -138,7 +139,8 @@ import { SSHHostKeysPanel } from "@/components/monitoring/ssh-host-keys-panel"
 import { ConfigContextPanel } from "@/components/config-context-panel"
 import { DeviceConfigRender } from "@/components/device-config-render"
 import { DeviceDeployPanel } from "@/components/device-deploy-panel"
-import { DeviceDriftPanel } from "@/components/device-drift-panel"
+import { lineSearch } from "@/components/compliance/use-config-marks"
+import { DeviceConfiguration } from "@/components/device-configuration"
 import { DeviceInventoryPanel } from "@/components/device-inventory-panel"
 import { DeviceHardwareHealth } from "@/components/device-hardware-health"
 import { useDateFormat } from "@/lib/datetime"
@@ -218,8 +220,6 @@ import {
   useDeviceDependencyIds,
 } from "@/components/device-dependencies/device-dependencies-tab"
 import { JournalPanel } from "@/components/audit/journal-panel"
-import { DeviceConfigBackups } from "@/components/oxidized/device-config-backups"
-import { DeviceStoredConfigs } from "@/components/device-stored-configs"
 import {
   FindingsNotice,
   HostFindings,
@@ -336,6 +336,7 @@ export const Route = createFileRoute("/devices/$id")({
     sensor?: string
     state?: string
     send?: boolean
+    line?: number
   } & View3dSearch &
     ReturnType<typeof vulnTabSearch> => ({
     // The open view of the 3D model.
@@ -351,6 +352,8 @@ export const Route = createFileRoute("/devices/$id")({
     DEVICE_COMPONENT_SUBS.includes(s.sub as DeviceComponentSub)
       ? { sub: s.sub as DeviceComponentSub }
       : {}),
+    // The Config tab at a line of the configuration.
+    ...lineSearch(s.line),
     // The utilization card's drill-down: pre-filter port tables by state.
     ...(typeof s.cabled === "string" &&
     CABLE_STATES.includes(s.cabled as CableState)
@@ -858,13 +861,12 @@ function Body({ device: d }: { device: Device }) {
       </DetailTab>
       <DetailTab value="config">
         <div className="space-y-6">
+          <DeviceConfiguration deviceId={d.id} deviceName={d.name} />
           <DeviceConfigRender
             deviceId={d.id}
             roleId={d.role?.id}
             bound={d.config_template}
           />
-          <DeviceStoredConfigs deviceId={d.id} deviceName={d.name} />
-          <DeviceConfigBackups deviceId={d.id} />
           <ConfigContextPanel endpoint="devices" id={d.id} />
           <DeviceInventoryPanel deviceId={d.id} />
           <DeviceDeployPanel
@@ -872,7 +874,6 @@ function Body({ device: d }: { device: Device }) {
             deviceName={d.name}
             roleId={d.role?.id}
           />
-          <DeviceDriftPanel deviceId={d.id} />
         </div>
       </DetailTab>
       <DetailTab value="ips">
@@ -1623,6 +1624,9 @@ function DeviceOverview({
       ),
     },
   ]
+  const placements = (useDevicePlacements(d.id).data?.results ?? []).filter(
+    (t) => t.floor_plan
+  )
   const locationRows: KvRow[] = [
     {
       label: "Site",
@@ -1654,7 +1658,13 @@ function DeviceOverview({
       : []),
     // A device sits in a rack or a cabinet, never both: a cabinet's rail
     // and offset stand where a rack's unit and face do.
-    ...(d.cabinet ? cabinetRows(d, d.cabinet) : rackRows(d)),
+    // One on a floor plan and in neither says how it is mounted there.
+    ...(d.cabinet
+      ? cabinetRows(d, d.cabinet)
+      : d.rack || !placements.length
+        ? rackRows(d)
+        : []),
+    ...roomRows(placements),
     ...(visibility.latitude || visibility.longitude
       ? [
           {
@@ -2248,6 +2258,7 @@ function DeviceFrontPanel({
               serial: device.serial_number,
               manufacturerId: dt?.manufacturer_id,
               stackId: device.virtual_chassis?.id ?? null,
+              pose: device.floor_pose,
             }}
             {...view3d}
             note={

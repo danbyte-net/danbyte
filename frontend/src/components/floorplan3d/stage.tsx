@@ -278,7 +278,8 @@ function KeyLight({
     <>
       <primitive object={target} position={rig.target} />
       <directionalLight
-        key={`${castShadow}-${shadowRes}`}
+        // Its shadow camera takes a new size only when it is made.
+        key={`${castShadow}-${shadowRes}-${frustum}`}
         position={rig.key}
         intensity={intensity}
         target={target}

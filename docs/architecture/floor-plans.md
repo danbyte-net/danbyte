@@ -302,14 +302,25 @@ In 3D the level on screen is complete. Levels below are drawn as slab, walls and
 
 ### Camera
 
-The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`).
+The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `camera-rig.tsx`). The mode is kept in the browser (`lib/camera-mode.ts`).
 
-- A click sets the point to turn around, so that you turn around what you look at and not around the middle of the room.
-- In a room the camera stays above the floor (at most 85° from straight up). A single model can be seen from below.
+- A press that stays within 4 pixels is a click, else a drag. Only **Look around** and ++alt++ + click set the point to turn around, so that a click to select never changes the view.
+- Without such a point a drag turns around what is under the pointer. While a single model is wholly in view, it turns around its middle.
+- In a room the camera goes down to 10 cm above the floor. From there a drag tilts it up where it stands. A single model can be seen from below.
+- A flight never ends behind a wall. The camera comes nearer, or looks over the wall (`standClear` in `solids.ts`). With the detail panel open, the object is placed in the middle of what is left free.
+- ++esc++ goes through one ladder for all views (`escape.ts`): an open menu or dialog, then everything selected, then **Focus** and isolation.
+- The menu at the mouse opens when the right button is let go. A port, bay or part opens its own menu for the same press, with the view's items below it (`view-menu.tsx`).
 - Each scroll step is the same share of the distance, 0.2, so a far corner is a few steps away. Close to a surface the zoom goes through it, so that it never stops.
 - The near limit of the view follows the nearest surface, down to 5 cm. Otherwise a door beside the camera would be cut open.
 - Flights take 0.3 seconds. With reduced motion everything lands at once.
 - Walking speed follows the distance to the point you look at, 1.5 to 40 m a second. Shift multiplies by 4.
+
+**Walk** (`walk-rig.tsx`, `walk-math.ts`) has the camera for itself, and the rest of the controls wait.
+
+- What stops you is worked out from the plan: walls without their doors, racks, cabinets and devices on the floor, as plain boxes. The drawn meshes are never tested while walking, so a full hall costs the same as an empty one.
+- You are 44 cm wide, walk 1.4 m a second, run 4 and crouch 0.7. What you already stand in doesn't hold you, so there is always a way out.
+- What is under the cross is only looked up on a click, and once when the view comes to rest.
+- Zooming in counts as being nearer (`seenDistance`), so racks and ports show their detail.
 
 ### How much is drawn
 
@@ -383,14 +394,47 @@ The controls are the same in every 3D view (`camera-nav.ts`, `camera-math.ts`, `
 - Mounted tiles are left out of every check for free floor: placing, moving, turning, **Back to the grid…** and the obstacles a cable goes round.
 - A tray and the devices on it change in one step. `followTrays` runs inside the draft step that changes the tray, so undo takes both back. A tray that is
   split or joined hands its devices to the piece they are on.
+- The mounting is stored on the tile only. The **Room** tab of the device form reads the tile and saves it through the plan's `bulk/`, with the tile's
+  `version`, before it saves the device. So the rules, the rights (`change` on the floor plan) and the change log are the plan's. The two share
+  `MountingFields` and `mountChange()`.
+- `tray-scope.ts` says which trays the form offers. The room's areas on the plan count, else the location: the whole plan when it is the plan of that
+  location or of one below it, else the areas linked to them. A plan of a location above that shows neither can't tell, and offers all its trays. When
+  the device is on several plans and one of them shows the room or location, the other plans count as outside. This only shortens the list: the server
+  takes any tray of the same plan.
+- A device on no plan is sent to one with `?place=<device>&mounting=<way>` (`use-place-in-hand.ts`). Nothing is written before the plan is saved.
+- When a device goes into a rack or a cabinet, its tiles go (`api/mounting.py`). A tile with a tile type stays, linked to nothing. A device that was
+  in a rack already keeps a tile drawn for it.
 - In 3D a device turns about the middle of its mounting face. A model lying flat has that face at z = 0, +Z as its visible face and +Y as its top. Rack
   equipment hangs by its lid. `mount-pose.ts` gives the place and the turn, `mount-hardware.tsx` the pole, flange and plate.
 - `mount_tilt` turns the whole device at its mounting. It is not a lens turning in its housing.
-- `cameraEye` in `mount-pose.ts` is the one place that says where a camera's cone starts and where it looks. The angle on the floor still comes from the
-  tile's `fov_direction`.
 - A mounted model keeps its own size in metres when the type has none. The tile under it says nothing about it.
 - Without a model or a recorded size it is 150 × 150 × 80 mm, and a camera a dome of 120 mm (`mount-dome.ts`). Rack units don't count as a size for a camera.
 - A change of the plan's ceiling height doesn't mark cable routes out of date, as with trays under the ceiling.
+
+### Cameras {#cameras-3d}
+
+- `floorplan/mount-frame.ts` (how it hangs), `camera-pose.ts` (its joints turned to the aim, and its lenses) and `lens-view.ts` (what a lens sees) have no drawing code. The plan, the 3D room, the
+  coverage and the PDF all read them, so they can't disagree.
+- There is one truth for the direction. The tile's turn, or the wall, says how the base is fixed. `aim_pan` turns the camera on its base and is counted from there. `fov_direction` only counts
+  together with `fov_deg` or `fov_ptz`: a view set by hand replaces the lens as a whole, so plans from before lenses look the same.
+- A camera with a view set by hand is turned to the middle of it, as far as its joints go (`hand-view.ts`). That aim is worked out each time and not stored, until someone moves **Turn** or **Tilt**: then it is the start of the new aim and the lens takes over. The room gets it before
+  anything is drawn (`aimedScene`). The device's page has no plan, so the server says where the view is from the mounting's front (`hand_view` in `api/mounting.py`).
+- A dome tilts to the bottom of its housing, so that it looks down from a wall. Under a ceiling Danbyte fixes it the other way round (`tiltsToBottom`), so that it tilts to the tile's front.
+- The view is a pyramid, a round cone from 150° up. It is cut by the floor, the ceiling, the walls and the reach. Every wall counts, at any height, and racks only with **Racks block view**. The seen
+  floor is found line by line from the point under the lens, with a line at each corner. A wall can cut it in pieces.
+- The result is kept for each camera, by its pose and the walls it can reach. A drag works out one camera again, and one frame that moves nothing works out none.
+- `joints.ts` turns the `joint:` nodes for every drawing: the room, the far copy and the device's page. Parts are measured again after a turn, so an opened view keeps the aim. A model that is only loaded stands at its rest.
+- The joints and lenses are read when a model is uploaded (`api/cameras.py`). A model from before has none until it is uploaded or imported again.
+- A port inside the body has no plug and no marker while the camera is closed (`inside-ports.ts`, see [Model packs](model-packs.md#inside-ports)). Its cable starts at the mounting and
+  runs behind the camera, or beside it on a wall, so it never crosses the lens and stays put when the camera turns (`mount-cable.ts`).
+- **Look through** (`look-through.tsx`) draws the room with a camera of its own. The room's camera stands still, so going back needs no state.
+
+### Editing in 3D {#edit-3d}
+
+- There is one editor. 3D has the same draft, selection, undo and save as 2D. `scene-draft.ts` lays the draft over the saved room and keeps each object that didn't change, so the room only builds what moved.
+- `edit-handles.tsx` is loaded with the first **Edit** in 3D. Viewing loads and works out nothing of it.
+- A drag is one step in the undo. While a handle is held, the view stands still. ++esc++ takes the step back.
+- `mount-drag.ts` works out where a drag ends, from the line under the pointer. It has no drawing code, so it can be tested alone.
 
 ### Color says one thing
 

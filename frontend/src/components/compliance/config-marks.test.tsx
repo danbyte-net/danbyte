@@ -17,10 +17,12 @@ import { ConfigText } from "@/components/oxidized/device-config-backups"
 import type { ConfigMarkRule, ConfigMarks } from "@/lib/api"
 import { setConfigMarksShown } from "@/lib/config-marks-pref"
 
-import { MarkedConfig, marksByLine, summaryOf } from "./config-marks"
+import { MarkedConfig, summaryOf } from "./config-marks"
+import { marksByLine } from "./use-config-marks"
 
 const api = vi.hoisted(() => vi.fn())
 const may = vi.hoisted(() => ({ view: true }))
+const search = vi.hoisted(() => ({ line: undefined as number | undefined }))
 const copied = vi.hoisted(() => vi.fn(async () => true))
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<object>()), api }))
 vi.mock("@/lib/clipboard", () => ({ copyWithToast: copied }))
@@ -29,6 +31,7 @@ vi.mock("@/lib/use-me", () => ({
 }))
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()),
+  useSearch: () => search,
   Link: ({ children, params }: { children: ReactNode; params: object }) => (
     <a href={`/rule/${Object.values(params)[0]}`}>{children}</a>
   ),
@@ -43,6 +46,7 @@ const rule = (over: Partial<ConfigMarkRule>): ConfigMarkRule => ({
   severity: "warning",
   extra: [],
   under: [],
+  other: [],
   top: [],
   texts: [],
   more: false,
@@ -123,6 +127,8 @@ configure({ asyncUtilTimeout: 4000 })
 
 beforeEach(() => {
   may.view = true
+  search.line = undefined
+  Element.prototype.scrollIntoView = vi.fn()
   setConfigMarksShown(true)
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => new DOMRect()
@@ -143,6 +149,20 @@ describe("the lines", () => {
     expect([...by.keys()]).toEqual([2, 5])
     expect(by.get(5)!.map((m) => m.rule.id)).toEqual(["r2", "r1"])
     expect(by.get(2)![0].missing).toEqual([RULES[1].texts[0]])
+  })
+
+  it("has one entry for a rule on a line, and the heading too", () => {
+    const r = rule({
+      extra: [4],
+      under: [[3, [0]]],
+      other: [[4, [0]]],
+      texts: [{ in: [], line: "transport input ssh" }],
+    })
+    const by = marksByLine([r])
+    expect([...by.keys()]).toEqual([3, 4])
+    expect(by.get(3)).toEqual([{ rule: r, missing: r.texts }])
+    expect(by.get(4)).toEqual([{ rule: r, extra: true, must: r.texts }])
+    expect(summaryOf([r], by)).toBe("2 lines break 1 rule")
   })
 
   it("counts lines and rules", () => {
@@ -223,6 +243,28 @@ describe.each([false, true])("marks (file viewer: %s)", (viewer) => {
   })
 })
 
+it("says what a line must be, and stops at the heading and at it", async () => {
+  show(
+    answer({
+      rules: [
+        rule({
+          under: [[2, [0]]],
+          other: [[3, [0]]],
+          texts: [{ in: [], line: "switchport mode trunk" }],
+        }),
+      ],
+    })
+  )
+  await screen.findByText("2 lines break 1 rule")
+  const tip = () =>
+    document.querySelector("[data-slot=tooltip-content]")?.textContent
+  fireEvent.click(screen.getByLabelText("Next line"))
+  await waitFor(() => expect(tip()).toContain("Missingswitchport mode trunk"))
+  fireEvent.click(screen.getByLabelText("Next line"))
+  await waitFor(() => expect(tip()).toContain("Must beswitchport mode trunk"))
+  screen.getByText("2 of 2")
+})
+
 it("goes from the diff to the line in the file", async () => {
   show(answer(), {
     viewer: true,
@@ -234,6 +276,39 @@ it("goes from the diff to the line in the file", async () => {
   await waitFor(() =>
     expect(document.activeElement?.getAttribute("data-mark")).toBe("2")
   )
+})
+
+describe.each([false, true])("a link to a line (viewer: %s)", (viewer) => {
+  const focused = () => document.activeElement?.getAttribute("data-mark")
+
+  it("goes there once", async () => {
+    search.line = 5
+    show(answer(), { viewer })
+    await waitFor(() => expect(focused()).toBe("5"))
+    screen.getByText("2 of 2")
+    fireEvent.click(screen.getByLabelText("Next line"))
+    await waitFor(() => expect(focused()).toBe("2"))
+  })
+
+  it("marks that line also where the marks are off", async () => {
+    setConfigMarksShown(false)
+    search.line = 5
+    show(answer(), { viewer })
+    await waitFor(() => expect(focused()).toBe("5"))
+    expect(marked()).toHaveLength(1)
+  })
+
+  it("goes nowhere in another text, or to a line without a mark", async () => {
+    search.line = 5
+    show(answer(), { viewer, textId: "b" })
+    await screen.findByText("Not checked yet")
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+    cleanup()
+    search.line = 3
+    show(answer(), { viewer })
+    await screen.findByText("2 lines break 2 rules")
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  })
 })
 
 describe("the backup's text", () => {

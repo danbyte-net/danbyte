@@ -50,6 +50,7 @@ import { AssignedIpsPane } from "@/components/assigned-ips-pane"
 import { VmSnmpCard } from "@/components/vm-snmp-card"
 import { VmTopologyCard } from "@/components/vm-topology-card"
 import { CertificatesPanel } from "@/components/monitoring/certificates-panel"
+import { lineSearch } from "@/components/compliance/use-config-marks"
 import { ConfigContextPanel } from "@/components/config-context-panel"
 import { VmConfigBackups } from "@/components/oxidized/device-config-backups"
 import {
@@ -124,12 +125,17 @@ export const Route = createFileRoute("/virtual-machines/$id")({
   // `?sensor=` opens that PRTG sensor's panel on the Sensors tab.
   validateSearch: (
     s: Record<string, unknown>
-  ): { tab?: string; sensor?: string; state?: string } & ReturnType<
-    typeof vulnTabSearch
-  > => ({
+  ): {
+    tab?: string
+    sensor?: string
+    state?: string
+    line?: number
+  } & ReturnType<typeof vulnTabSearch> => ({
     // The Vulnerabilities tab's filters.
     ...vulnTabSearch(s),
     ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
+    // The Config tab at a line of the configuration.
+    ...lineSearch(s.line),
     ...(typeof s.sensor === "string" ? { sensor: s.sensor } : {}),
     // The monitoring bar's filter, on the Monitoring and Sensors tabs.
     ...(typeof s.state === "string" && s.state ? { state: s.state } : {}),

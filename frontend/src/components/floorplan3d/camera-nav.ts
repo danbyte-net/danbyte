@@ -1,12 +1,13 @@
 /**
  * Pure maths for the 3D views' shared camera (camera-rig.tsx): the pivot a
- * click sets, screen-plane pan, trackpad wheel gestures, orthographic zoom
- * at the cursor, the orbit's polar limit, the eased approach to a goal,
+ * click sets, what a drag turns about, looking up from the floor, click or
+ * drag, screen-plane pan, trackpad wheel gestures, orthographic zoom at the
+ * cursor, the eased approach to a goal,
  * the pivot marker's fade and the clip planes. Plain tuples, no three.js,
  * so every rule here is unit-tested (camera-nav.test.ts).
  */
 
-import { orbitAround, targetAtDepth } from "./camera-math"
+import { MAX_POLAR, MIN_POLAR, orbitAround, targetAtDepth } from "./camera-math"
 import type { Vec3 } from "./camera-math"
 
 type V3 = [number, number, number]
@@ -54,50 +55,103 @@ export function polarOf(v: Vec3): number {
   return Math.acos(Math.max(-1, Math.min(1, v[1] / l)))
 }
 
-/** The room's and racks' limit: the camera stays above the pivot's
- * horizon (85° from overhead), so an orbit never sinks under the floor. */
-export const FLOOR_MAX_POLAR = (85 * Math.PI) / 180
-
-/** A single model may be seen from below: just short of straight under. */
-export const MODEL_MAX_POLAR = Math.PI - 0.05
-
 /**
- * `orbitAround` (yaw about the vertical, `pitch` tipping the view - the
- * horizon stays level, there is no roll), with the tilt limited so the
- * camera's angle about `pivot` stays within `maxPolar` from overhead and
- * the camera at or above `minY`. A tilt past the limit stops at it, never
- * snaps back; a camera already past it (a fly-to, a walk) may only tilt
- * back toward the allowed range.
+ * A drag that turns the view: `orbitAround` the pivot (yaw about the
+ * vertical, `pitch` tipping the view - the horizon stays level, there is no
+ * roll, and it never tips over the top or the bottom).
+ *
+ * `minY` is as low as the camera may go: a room's floor. Tilting further up
+ * once it is down there turns the view where the camera stands, so what
+ * hangs overhead - a tray, a camera, an access point - can be looked at from
+ * anywhere. Without it (a lone model) the camera goes on underneath.
  */
-export function orbitLimited(
+export function orbitView(
   cam: Vec3,
   target: Vec3,
   pivot: Vec3,
   yaw: number,
   pitch: number,
-  opts: { maxPolar: number; minY?: number }
+  minY = -Infinity
 ): { cam: V3; target: V3 } {
-  const minY = opts.minY ?? -Infinity
-  const before = polarOf(sub(cam, pivot))
-  const ok = (r: { cam: V3 }) => {
-    const p = polarOf(sub(r.cam, pivot))
-    // Tilting back toward the range is always allowed.
-    if (p > opts.maxPolar && p > before + 1e-9) return false
-    if (r.cam[1] < minY && r.cam[1] < cam[1] - 1e-9) return false
-    return true
-  }
   const full = orbitAround(cam, target, pivot, yaw, pitch)
-  if (ok(full)) return full
-  // Bisect the tilt down to the limit.
+  if (full.cam[1] >= Math.min(minY, cam[1]) - 1e-9) return full
+  // Down to the floor about the pivot, the rest of the tilt in place.
   let lo = 0
   let hi = 1
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 24; i++) {
     const mid = (lo + hi) / 2
-    if (ok(orbitAround(cam, target, pivot, yaw, pitch * mid))) lo = mid
+    if (orbitAround(cam, target, pivot, yaw, pitch * mid).cam[1] >= minY)
+      lo = mid
     else hi = mid
   }
-  const r = orbitAround(cam, target, pivot, yaw, pitch * lo)
-  return ok(r) ? r : orbitAround(cam, target, pivot, yaw, 0)
+  const at = orbitAround(cam, target, pivot, yaw, pitch * lo)
+  return orbitAround(at.cam, at.target, at.cam, 0, pitch * (1 - lo))
+}
+
+/** `pitch` held to what the view can still tilt from `cam` → `target`, so a
+ * drag past straight up or down is not saved up and undone first. */
+export function clampPitch(cam: Vec3, target: Vec3, pitch: number): number {
+  const phi = Math.PI - polarOf(sub(target, cam))
+  return Math.max(MIN_POLAR - phi, Math.min(MAX_POLAR - phi, pitch))
+}
+
+/**
+ * A pose kept off the floor without turning the view: a camera under `minY`
+ * is lifted, target and all, and a target under `minTargetY` slides up the
+ * sight line to it.
+ */
+export function aboveFloor(
+  cam: Vec3,
+  target: Vec3,
+  minY: number,
+  minTargetY: number
+): { cam: V3; target: V3 } {
+  const lift = Math.max(0, minY - cam[1])
+  const c: V3 = [cam[0], cam[1] + lift, cam[2]]
+  const t: V3 = [target[0], target[1] + lift, target[2]]
+  if (t[1] >= minTargetY || c[1] <= minTargetY) return { cam: c, target: t }
+  const k = (c[1] - minTargetY) / (c[1] - t[1])
+  return {
+    cam: c,
+    target: [c[0] + (t[0] - c[0]) * k, minTargetY, c[2] + (t[2] - c[2]) * k],
+  }
+}
+
+// ─── Click or drag ───────────────────────────────────────────────────────────
+
+/** Pixels a press may travel and still be a click. */
+export const CLICK_SLOP_PX = 4
+
+/** How long a press may last and still be a click (ms). */
+export const CLICK_MS = 700
+
+export const pastSlop = (dx: number, dy: number) =>
+  Math.hypot(dx, dy) > CLICK_SLOP_PX
+
+/** Whether a press was a click: it never left its spot and was short. */
+export const isClick = (moved: boolean, ms: number) => !moved && ms <= CLICK_MS
+
+/**
+ * The point a drag turns about: the centre somebody set, while it is on
+ * screen; a lone object's own middle while the whole of it is looked at;
+ * else what is under the pointer; else (nothing there, or something so far
+ * off that the view would swing) the middle of the view.
+ */
+export function turnPivot(o: {
+  /** The set centre, when it is on screen. */
+  centre: Vec3 | null
+  /** The object's middle, while the view takes in all of it. */
+  whole: Vec3 | null
+  /** What is under the pointer, and how far off. */
+  under: { point: Vec3; distance: number } | null
+  target: Vec3
+  targetDistance: number
+}): Vec3 {
+  if (o.centre) return o.centre
+  if (o.whole) return o.whole
+  if (o.under && o.under.distance <= Math.max(o.targetDistance * 4, 10))
+    return o.under.point
+  return o.target
 }
 
 // ─── Pan ─────────────────────────────────────────────────────────────────────
@@ -147,9 +201,9 @@ export type WheelGesture = "zoom" | "pan"
 
 /**
  * What a wheel event means. A pinch on a trackpad arrives as a wheel with
- * `ctrlKey` set: zoom. A two-finger swipe arrives in pixels with a
- * sideways component: pan. A mouse wheel (lines, or pixels straight up and
- * down) zooms. `latched` is what the burst this event belongs to already
+ * `ctrlKey` set: zoom. A two-finger swipe arrives in pixels: sideways it
+ * pans, up and down it zooms as a mouse wheel does - a finger never goes
+ * quite straight, so the larger of the two says which. `latched` is what the burst this event belongs to already
  * was, so a swipe that drifts straight never flips to a zoom mid-gesture.
  */
 export function classifyWheel(
@@ -159,7 +213,7 @@ export function classifyWheel(
   if (e.ctrlKey) return "zoom"
   if (latched) return latched
   if (e.deltaMode !== 0) return "zoom"
-  return e.deltaX !== 0 ? "pan" : "zoom"
+  return Math.abs(e.deltaX) > Math.abs(e.deltaY) ? "pan" : "zoom"
 }
 
 /** Zoom factor for an orthographic camera after `notches` of wheel (in is
@@ -221,7 +275,7 @@ export const FRAME_SECONDS = 0.3
 // ─── Pivot marker ────────────────────────────────────────────────────────────
 
 /** Seconds the marker takes to fade in, how long it stays, and its fade out. */
-export const MARKER_FADE_IN = 0.6
+export const MARKER_FADE_IN = 0.12
 export const MARKER_HOLD = 0.6
 export const MARKER_FADE_OUT = 0.4
 

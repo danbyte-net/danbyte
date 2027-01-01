@@ -93,6 +93,8 @@ down on a wall or the side of a tray, up towards its front under a ceiling or a 
 - To have new tiles mounted from the start, set **Default mounting** on the device role or the tile
   type.
 
+You can also set it on the device's own form, see [Place a device in a room](../../dcim/devices.md#room).
+
 A device on a tray follows when the tray moves or gets another height. When the tray is deleted, the
 device hangs from the ceiling at the same height.
 
@@ -122,15 +124,34 @@ else they last for your visit. **Reset to default** [puts them back](3d.md#displ
 **Display → Plan** has the position, size and color of **Room and area names**, and turns **Zone labels** on and off.
 
 With **Detail** on **Auto**, click a room or a row to zoom to it and press ++0++ to go back.
+Zoomed out, a click on a callout selects its object and zooms in on it.
+
+**Cables** on the toolbar, or ++k++, hides the cables for a moment. It changes only your own view.
 
 ## Cameras {#camera-views-and-coverage}
 
-A tile whose type or role has **Camera field of view** draws a cone for its direction, angle and
-reach. **PTZ** makes it a full circle. Walls stop the view, and doors count as open.
+A camera is a tile whose type or role has **Camera field of view**, or that has a device with such a
+role. It draws the floor it sees. Walls stop the view, and doors count as open.
 
-In 3D the cone of a [mounted](#mounting) camera starts at the camera.
+When the device type has [lenses](../../dcim/device-catalog.md#camera-lenses), the view follows from
+the lens, where the camera is [mounted](#mounting) and how it is aimed. 2D and 3D show the same.
 
-**Display → Plan → Camera cones** turns the cones on and off. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
+| Setting | What it does |
+|---|---|
+| **Aim** | **Turn**, **Tilt** and **Rotate**, as far as the camera itself can. **Reset** puts it back as it comes |
+| **Reach** | How far the view is drawn, 20 m when empty |
+| **Set by hand** | Your own direction, angle and reach, or a full circle with **PTZ**, instead of the lens. The camera turns to it. **Use the lens**, or a change to **Turn** or **Tilt**, goes back. **Rotate** works with both |
+
+**Front faces** says how the camera is fixed, and **Turn** turns it from there. With both at the start, a
+camera under a ceiling looks to the tile's front, and one on a wall straight out of the wall.
+
+A camera without a lens has a direction, an angle and a reach. A new one looks to the tile's front, 90°
+wide and 3 cells far. A view that was set by hand before stays as it is.
+
+To see the room as the camera does, select it in [3D](3d.md#edit) and press **Look through**. ++esc++ or
+**Back** ends it.
+
+**Display → Plan → Camera cones** turns the cones on and off. With **Detail** on **Auto** they are left out while the plan only shows its rooms. **Camera coverage** marks the floor that no camera sees and gives the share that is seen.
 Racks only block the view with **Racks block view** on, because the plan doesn't know how high a
 camera hangs.
 

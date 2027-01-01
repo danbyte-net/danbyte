@@ -23,6 +23,7 @@ import {
   formOf,
   fullPayload,
   isOwn,
+  managerOccupants,
   resetPayload,
 } from "@/lib/rack-pathways"
 import type { PathwayForm } from "@/lib/rack-pathways"
@@ -48,6 +49,8 @@ import { buildRackPathwayColumns } from "@/components/columns/rack-pathway-colum
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { RackPlacement } from "@/components/rack-placement"
+import { cn } from "@/lib/utils"
 
 export type Owner =
   | { rackId: string; rackTypeId?: never }
@@ -159,6 +162,7 @@ export function RackPathwaysPane(owner: Owner) {
   const columns = useMemo(
     () =>
       buildRackPathwayColumns({
+        rackId: owner.rackId,
         include:
           level === "rack"
             ? [
@@ -169,6 +173,7 @@ export function RackPathwaysPane(owner: Owner) {
                 "where",
                 "units",
                 "size",
+                "full",
                 "fill",
                 "devices",
                 "cables",
@@ -282,10 +287,53 @@ export function RackPathwaysPane(owner: Owner) {
 
 const KINDS: RackPathwayKind[] = ["vertical", "horizontal", "entry", "channel"]
 
-function PathwayDialog({
+/** Adds a horizontal manager in the unit picked on the rack's elevation;
+ * open while there is one. */
+export function AddManagerDialog({
+  rackId,
+  face,
+  unit,
+  defaultFill,
+  onClose,
+}: {
+  rackId: string
+  face: "front" | "rear"
+  unit: number | null
+  defaultFill: number
+  onClose: () => void
+}) {
+  const qc = useQueryClient()
+  const preset = useMemo(
+    () => ({
+      kind: "horizontal" as const,
+      face,
+      u_from: String(unit ?? ""),
+      u_to: String(unit ?? ""),
+    }),
+    [face, unit]
+  )
+  return (
+    <PathwayDialog
+      owner={{ rackId }}
+      level="rack"
+      pathway={null}
+      preset={preset}
+      defaultFill={defaultFill}
+      open={unit != null}
+      onOpenChange={(o) => !o && onClose()}
+      onSaved={() => {
+        qc.invalidateQueries({ queryKey: pathwaysKey({ rackId }) })
+        qc.invalidateQueries({ queryKey: ["rack-scene", rackId] })
+      }}
+    />
+  )
+}
+
+export function PathwayDialog({
   owner,
   level,
   pathway,
+  preset,
   defaultFill,
   open,
   onOpenChange,
@@ -294,6 +342,7 @@ function PathwayDialog({
   owner: Owner
   level: "rack" | "type"
   pathway: ResolvedPathway | null
+  preset?: Partial<PathwayForm>
   defaultFill: number
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -312,6 +361,7 @@ function PathwayDialog({
             owner={owner}
             level={level}
             pathway={pathway}
+            preset={preset}
             defaultFill={defaultFill}
             onCancel={() => onOpenChange(false)}
             onSaved={() => {
@@ -382,8 +432,11 @@ export function PathwayEditor({
     // startKey stands for startForm and the pathway's references.
   }, [startKey, reset])
 
-  const set = (k: keyof PathwayForm) => (v: string | null) =>
+  const set = (k: keyof PathwayForm) => (v: string | null) => {
+    // The server's word on the units is about the ones it was sent.
+    if (k === "u_from" || k === "u_to") reset()
     setForm((f) => ({ ...f, [k]: v ?? "" }))
+  }
   const kind = (form.kind || "vertical") as RackPathwayKind
 
   const managers = useQuery({
@@ -404,6 +457,40 @@ export function PathwayEditor({
   const deviceOptions = (devices.data?.results ?? [])
     .filter((d) => d.position != null)
     .map((d) => ({ value: d.id, label: `${d.name} · U${d.position}` }))
+
+  // The rack beside the form, to pick a horizontal manager's units on. The
+  // panel on the elevation has the rack itself next to it.
+  const rackId = !compact && kind === "horizontal" ? owner.rackId : undefined
+  const pathways = useQuery({
+    ...pathwaysQuery(owner),
+    enabled: !!rackId,
+  })
+  const taken = useMemo(
+    () =>
+      devices.data &&
+      pathways.data && [
+        ...devices.data.results,
+        ...managerOccupants(pathways.data.items, pathway?.key),
+      ],
+    [devices.data, pathways.data, pathway?.key]
+  )
+  const from = Number(form.u_from) || 0
+  const modelHeight = managers.data?.results.find(
+    (a) => a.id === accessory
+  )?.u_height
+  // As tall as its units say, before it has any as its model.
+  const height = from
+    ? Math.max(1, (Number(form.u_to) || from) - from + 1)
+    : modelHeight || 1
+  const place = (lo: number, h: number) => {
+    reset()
+    setForm((f) => ({ ...f, u_from: String(lo), u_to: String(lo + h - 1) }))
+  }
+  const pickModel = (id: string | null) => {
+    setAccessory(id)
+    const h = managers.data?.results.find((a) => a.id === id)?.u_height
+    if (kind === "horizontal" && h && from) place(from, h)
+  }
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -452,13 +539,13 @@ export function PathwayEditor({
           { value: "full", label: "Full depth" },
         ]
 
-  return (
+  const fields = (
     <form
       onSubmit={(e) => {
         e.preventDefault()
         mutation.mutate()
       }}
-      className="grid gap-4"
+      className={cn("grid gap-4", rackId && "content-start lg:w-[29rem]")}
     >
       <FormRow>
         <FormSelect
@@ -631,7 +718,7 @@ export function PathwayEditor({
         <FormCombobox
           label="Model"
           value={accessory}
-          onChange={setAccessory}
+          onChange={pickModel}
           noneLabel="None"
           placeholder="No model"
           searchPlaceholder="Search cable managers…"
@@ -677,5 +764,35 @@ export function PathwayEditor({
         }
       />
     </form>
+  )
+  if (!rackId) return fields
+  return (
+    <div className="grid gap-6 lg:grid-cols-[29rem_32rem]">
+      {fields}
+      <RackPlacement
+        rackId={rackId}
+        devices={taken}
+        deviceId={device ?? undefined}
+        name={
+          form.name ||
+          managerOptions.find((o) => o.value === accessory)?.label ||
+          pathway?.label ||
+          "Cable manager"
+        }
+        position={form.u_from}
+        face={form.face === "front" || form.face === "rear" ? form.face : ""}
+        mount={{
+          width: "full",
+          side: "",
+          fullDepth: form.face === "full",
+          height,
+        }}
+        className="max-h-[36rem]"
+        onPlace={(lo, face) => {
+          place(lo, height)
+          if (form.face !== "full") set("face")(face)
+        }}
+      />
+    </div>
   )
 }

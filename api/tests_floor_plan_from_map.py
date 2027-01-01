@@ -4,6 +4,7 @@ endpoint's permissions and caps."""
 
 from __future__ import annotations
 
+import atexit
 import io
 import math
 import shutil
@@ -25,6 +26,8 @@ from . import floor_plan_from_map as fm
 from .models import FloorPlan, FloorPlanArea, Location, LocationType, Site, SiteMapOutline
 
 MEDIA = tempfile.mkdtemp(prefix="danbyte-from-map-test-")
+# At exit: the parallel test processes share the folder.
+atexit.register(shutil.rmtree, MEDIA, ignore_errors=True)
 R = fm.EARTH_CIRCUMFERENCE_M / (2 * math.pi)
 
 
@@ -149,11 +152,6 @@ class OutlineConversionTests(SimpleTestCase):
 class EndpointTests(APITestCase):
     URL = "/api/floor-plans/from-map/"
     BBOX = "[56.0, 10.0, 56.001, 10.002]"
-
-    @classmethod
-    def tearDownClass(cls):
-        super().tearDownClass()
-        shutil.rmtree(MEDIA, ignore_errors=True)
 
     def setUp(self):
         org = Organization.objects.create(name="Acme", slug="acme")

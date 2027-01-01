@@ -1,7 +1,15 @@
-import { useId } from "react"
+import { createContext, useContext, useId } from "react"
 import type { ReactNode } from "react"
 
+import { SlidersHorizontal } from "lucide-react"
+
+import { BarMenuTrigger } from "@/components/map-toolbar"
 import { InfoTip } from "@/components/ui/info-tip"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
 import {
   Select,
   SelectContent,
@@ -24,6 +32,42 @@ import { cn } from "@/lib/utils"
 // control on the right, every choice's control as wide as the next one's so
 // they stand in one column. On/off is a Switch, one of a few a Select, a
 // size a Slider.
+
+/** Where the menu and its lists mount: the fullscreen frame, if any. */
+const DisplayContainer = createContext<HTMLElement | null>(null)
+
+/** The **Display** button of a view and the menu it opens, for the rows
+ * below. */
+export function DisplayPopover({
+  container = null,
+  align = "end",
+  children,
+}: {
+  container?: HTMLElement | null
+  align?: "start" | "end"
+  children: ReactNode
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <BarMenuTrigger>
+          <SlidersHorizontal /> Display
+        </BarMenuTrigger>
+      </PopoverTrigger>
+      <PopoverContent
+        align={align}
+        collisionPadding={12}
+        container={container ?? undefined}
+        aria-label="Display"
+        className="max-h-(--radix-popover-content-available-height) w-[21rem] gap-0 overflow-y-auto p-2"
+      >
+        <DisplayContainer.Provider value={container}>
+          {children}
+        </DisplayContainer.Provider>
+      </PopoverContent>
+    </Popover>
+  )
+}
 
 /** The width of a control that is wider than a switch. */
 export const DISPLAY_CONTROL = "w-36 shrink-0"
@@ -124,6 +168,7 @@ export function DisplaySelect<TValue extends string>({
     | readonly (readonly DisplayOption<TValue>[])[]
   onChange: (value: TValue) => void
 }) {
+  const container = useContext(DisplayContainer)
   const groups = (
     Array.isArray(options[0]) ? options : [options]
   ) as readonly (readonly DisplayOption<TValue>[])[]
@@ -145,7 +190,7 @@ export function DisplaySelect<TValue extends string>({
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent container={container ?? undefined}>
             {groups.map((group, i) => (
               <SelectGroup key={group[0].value}>
                 {i > 0 && <SelectSeparator />}

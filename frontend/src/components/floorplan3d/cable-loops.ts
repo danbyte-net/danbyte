@@ -387,6 +387,7 @@ const KEEP = 4
 export class LoopStore {
   private racks = new Map<string, ReadonlyMap<string, DrawnLoop>>()
   private merged: ReadonlyMap<string, DrawnLoop> = new Map()
+  private laid = new Map<string, ReadonlyMap<string, LoopPoints>>()
   private kept = new Map<string, readonly KeptLoops[]>()
   private listeners = new Set<() => void>()
   private version = 0
@@ -416,6 +417,19 @@ export class LoopStore {
     if (loops.size) this.racks.set(rackId, loops)
     else this.racks.delete(rackId)
     this.merged = new Map([...this.racks.values()].flatMap((m) => [...m]))
+    this.version++
+    this.listeners.forEach((fn) => fn())
+  }
+
+  /** One rack's ways as laid through its managers, by way id. */
+  laidOf(rackId: string): ReadonlyMap<string, LoopPoints> | undefined {
+    return this.laid.get(rackId)
+  }
+
+  setLaid(rackId: string, ways: ReadonlyMap<string, LoopPoints>) {
+    if (!ways.size && !this.laid.has(rackId)) return
+    if (ways.size) this.laid.set(rackId, ways)
+    else this.laid.delete(rackId)
     this.version++
     this.listeners.forEach((fn) => fn())
   }

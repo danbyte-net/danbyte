@@ -25,8 +25,9 @@ export function gridLineStep(pxPerCell: number): number {
 
 /** A normalized palette entry - a FloorTileType or a DeviceRole. */
 export interface PaletteEntry {
-  key: string // "tt:<id>" | "role:<id>"
-  kind: "tile_type" | "role"
+  key: string // "tt:<id>" | "role:<id>" | "place:<id>"
+  /** "object": a device in hand (use-place-in-hand.ts), not of the palette. */
+  kind: "tile_type" | "role" | "object"
   id: string
   name: string
   color: string
@@ -36,7 +37,7 @@ export interface PaletteEntry {
   isZone: boolean
   hasFov: boolean
   /** How a new tile of it is mounted; "" on the floor. */
-  defaultMount?: DefaultMount
+  defaultMount?: DefaultMount | "tray"
 }
 
 export function tileName(t: FloorPlanTile): string {
@@ -61,8 +62,15 @@ export function mountedLast(tiles: FloorPlanTile[]): FloorPlanTile[] {
     : tiles
 }
 
+/** A camera: its type or role, or its device's role, has a field of view,
+ * or its device has a lens. */
 export function tileHasFov(t: FloorPlanTile): boolean {
-  return (t.tile_type?.has_fov || t.role_type?.has_fov) ?? false
+  return !!(
+    t.tile_type?.has_fov ||
+    t.role_type?.has_fov ||
+    t.linked?.role?.has_fov ||
+    t.linked?.camera?.lenses.length
+  )
 }
 
 /** Do two grid rects overlap? Zones never count. */

@@ -30,7 +30,7 @@ You need *add* on devices at that site.
 | Field | Worth knowing |
 |---|---|
 | **Role**, **Platform**, **Status** | Come from your own catalogs. **Software version** can also be [read from the device](../features/lifecycle.md#where-the-running-version-comes-from) |
-| **Location**, [**Room**](rooms.md), **Rack**, **Cabinet** | Where it stands. See [Mount a device in a rack](racks.md#mount-a-device-in-a-rack) |
+| **Location**, [**Room**](rooms.md), **Rack**, **Cabinet** | Where it stands. See [Mount a device in a rack](racks.md#mount-a-device-in-a-rack) and [Place a device in a room](#room) |
 | **Order reference**, **Expected on** | For equipment on order. The **Arrival** filter in the list shows what is due or late, while the status is [Planned](../features/catalogs-and-settings.md#statuses) {: #equipment-on-order } |
 | **Warranty end** | See [Support & warranty coverage](../features/support-coverage.md) |
 | **Width**, **Height**, **Depth (mm)** | Only when it differs from the type. Used on floor plans and in 3D {: #size } |
@@ -56,6 +56,32 @@ An administrator chooses this under **Settings → Devices & maps → Devices �
 
 Hiding a field keeps what is filled in. For something else, add a
 [custom field](../features/tags-and-custom-fields.md).
+
+## Place a device in a room {#room}
+
+For what stands in no rack or cabinet, for example an access point or a camera.
+
+1. On the device's form, set **Mounting** to **Room**. It opens there by itself when the role has a **Default mounting**.
+2. Pick a **Floor plan** of the device's site, and **Floor**, **Wall**, **Ceiling** or **Tray**. The plans of the device's **Location** come first.
+3. Press **Save and place on plan**. The floor plan opens.
+4. Click where the device goes, and save the plan.
+
+If you press ++esc++ or leave the plan first, the device is saved but not placed.
+
+When the device is on a floor plan, the same tab shows the plan and how the device
+[is mounted there](../features/floor-plans/equipment.md#mounting). You change it here or on the plan. You need *change* on floor plans,
+otherwise you can only read it.
+
+With **Tray**, the list has the trays in the device's **Room**, or in its **Location** when no room is set. A tray that only passes through counts too.
+
+- When the room isn't drawn on the plan, the list has the trays of the location.
+- For the others, open the list and press **Show all trays on this plan**.
+- When the device is on several plans, each tray shows its plan. Picking one changes the mounting on that plan.
+
+A device is in one place. Picking a floor plan takes it out of its rack or cabinet when you save, and putting it in a rack or cabinet takes
+it off the floor plan.
+
+The **Overview** tab shows the floor plan and the mounting under **Location**.
 
 ## Pick a device {#picking-a-device}
 

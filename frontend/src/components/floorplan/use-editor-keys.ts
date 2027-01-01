@@ -147,15 +147,15 @@ export function useEditorKeys({
       if ((e.target as HTMLElement | null)?.isContentEditable) return
       const bare = !e.ctrlKey && !e.metaKey && !e.altKey
       // E: Edit on and off, for those who may change the plan.
-      if (
-        bare &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "e" &&
-        canToggleEdit &&
-        !view3d
-      ) {
+      if (bare && !e.shiftKey && e.key.toLowerCase() === "e" && canToggleEdit) {
         e.preventDefault()
         onToggleEdit?.(!canEdit)
+        return
+      }
+      // K: cables off and on, in both views.
+      if (bare && !e.shiftKey && !e.repeat && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        prefs.toggleCables(view3d)
         return
       }
       // P: the Place picker - from View too, for those who may edit.
@@ -179,7 +179,6 @@ export function useEditorKeys({
         !e.shiftKey &&
         e.key.toLowerCase() === "r" &&
         canEdit &&
-        !view3d &&
         mode === "layout" &&
         !selectedShape &&
         (selectedId || multiSel.size > 1)
@@ -233,7 +232,8 @@ export function useEditorKeys({
           multiSel.size > 0 ||
           drawPoints !== null ||
           !!armed
-        if (canEdit && !busy && onToggleEdit) {
+        // Not for the press that let go of something in the 3D room.
+        if (canEdit && !busy && onToggleEdit && !e.defaultPrevented) {
           onToggleEdit(false)
           return
         }
@@ -298,9 +298,21 @@ export function useEditorKeys({
         finishDraw()
         return
       }
-      // In the 3D view the camera rig owns arrows (and a 2D tile selection
-      // is invisible) - don't nudge/delete a tile nobody can see.
-      if (!canEdit || view3d) return
+      if (!canEdit) return
+      // In the 3D room the arrows move the view; only one tile is selected
+      // there, and Delete takes it off the plan as on 2D.
+      if (view3d) {
+        if (
+          selectedId &&
+          mode === "layout" &&
+          bare &&
+          (e.key === "Delete" || e.key === "Backspace")
+        ) {
+          e.preventDefault()
+          deleteTile(selectedId)
+        }
+        return
+      }
       const free = plan?.layout_mode === "free"
       // Walls, doors, trays and raised floors: Delete, arrows (half a cell;
       // a raised floor a cell; a door slides 100 mm), F flips a door, J

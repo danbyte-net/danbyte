@@ -1,8 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useFrame, useThree } from "@react-three/fiber"
 import * as THREE from "three"
 
-import { readCameraMode } from "@/lib/camera-mode"
+import {
+  readCameraMode,
+  readDragMoves,
+  setCameraMode,
+  subscribeCameraMode,
+} from "@/lib/camera-mode"
 
 import {
   isCameraSettling,
@@ -19,7 +24,6 @@ import {
   frameBox,
   normalizeKey,
   panVector,
-  pullInTarget,
   rayPlane,
   targetAtDepth,
   viewDirection,
@@ -28,37 +32,37 @@ import {
 } from "./camera-math"
 import type { Fly, Vec3 } from "./camera-math"
 import {
-  FLOOR_MAX_POLAR,
   MARKER_FADE_IN,
-  MODEL_MAX_POLAR,
+  aboveFloor,
   adaptiveFar,
   adaptiveNear,
+  clampPitch,
   classifyWheel,
   clickPivot,
   easeShare,
   inView,
+  isClick,
   markerOpacity,
-  orbitLimited,
+  orbitView,
   orthoZoomAt,
   orthoZoomFactor,
+  pastSlop,
   screenPan,
+  turnPivot,
   worldPerPixel,
 } from "./camera-nav"
 import type { WheelGesture } from "./camera-nav"
 import { fitOrthoClip, forEachVisibleBox } from "./camera-clip"
+import { isEditableTarget, layerOpen } from "./escape"
+import { standClear } from "./solids"
+import type { Solid } from "./solids"
+import type { NavApi, ViewControl, ViewSpot } from "./view-control"
+
+export type { NavApi } from "./view-control"
 
 export interface FlyToRequest {
   target: THREE.Vector3
   position: THREE.Vector3
-}
-
-/** What the scene asks of the camera from outside the canvas. */
-export interface NavApi {
-  /** Fly to frame the box from the camera's current heading, raised
-   * `elevation` radians (a pleasant three-quarter view by default). */
-  frame: (min: Vec3, max: Vec3, elevation?: number) => void
-  /** Fly back to the whole plan (`bounds`), from the opening angle. */
-  fitAll: () => void
 }
 
 /**
@@ -87,9 +91,6 @@ const TARGET_MIN_Y = 0.05
  */
 const MAX_NAV_DT = 0.1
 
-/** Pixels a press may travel and still be a click, not a drag. */
-const CLICK_SLOP_PX = 3
-
 /** A wheel burst at one cursor spot keeps its anchor (and a trackpad
  * swipe stays a pan) this long (ms). */
 const WHEEL_BURST_MS = 300
@@ -104,14 +105,15 @@ const THROUGH_STEPS_PER_GAP = 7
  * the near plane in front of it. */
 const PROBE_MS = 200
 
+/** Jumps "Back to the last view" remembers. */
+const HISTORY = 10
+
+/** How close a point is flown up to: a share of the way, and the most (m). */
+const GO_SHARE = 0.35
+const GO_MAX_M = 2.5
+
 /** The pivot marker's radius, as a share of the view's height at its depth. */
-const MARKER_SHARE = 0.008
-
-/** Keydown targets that own the keyboard - navigation must not steal keys. */
-const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]'
-
-const isEditableTarget = (t: EventTarget | null) =>
-  t instanceof Element && t.closest(EDITABLE_SELECTOR) !== null
+const MARKER_SHARE = 0.005
 
 const tuple = (v: THREE.Vector3): [number, number, number] => [v.x, v.y, v.z]
 
@@ -125,11 +127,8 @@ const _normal = new THREE.Vector3()
 const _v = new THREE.Vector3()
 const WORLD_UP = new THREE.Vector3(0, 1, 0)
 
-/** What lies under a screen point: a surface of the scene, the floor, or -
- * looking at the sky - a point at the orbit's depth on the ray. */
-interface Anchor {
+interface Anchor extends ViewSpot {
   point: [number, number, number]
-  kind: "object" | "floor" | "free"
 }
 
 /** Where the camera is easing to: the eye, the orbit target, the zoom. */
@@ -146,6 +145,12 @@ type Gesture =
       x: number
       y: number
       pivot: Vec3
+      /** The pose the turn began at, and how far it is turned since: each
+       * move is worked out from there, so a drag and back ends where it
+       * began, whatever it met on the way. */
+      from: Pose
+      yaw: number
+      pitch: number
     }
   | {
       mode: "pan"
@@ -184,16 +189,18 @@ function axesOf(pos: THREE.Vector3, target: THREE.Vector3) {
  * and the model preview. No OrbitControls: their dolly scales the distance
  * to a fixed target and their pan ignores what is under the cursor.
  *
- * - **Click** (no drag) on a surface makes that point the pivot. Nothing
- *   moves: the orbit target slides along the sight line to its depth, and
- *   a small marker fades in on it. The click still selects as before.
- * - **Left-drag** orbits about the pivot - the clicked point while it is on
- *   screen, else the view's centre (Alt: the point under the cursor). The
- *   horizon stays level; on a floor the camera stays above the pivot's
- *   horizon, a lone model may be seen from below. One finger on touch.
- * - **Right- or middle-drag**, Shift / Ctrl + left, or any left-drag in
- *   Pan mode (lib/camera-mode): slides the view in the screen plane, no
- *   turn; the point pressed stays under the cursor.
+ * - **Click** (no drag) belongs to the scene in Select mode: it never moves
+ *   the centre or the view. In Look around (lib/camera-mode), or with Alt,
+ *   it sets the centre the view turns about and the scene never sees it;
+ *   Look around hides the pointer from the scene altogether.
+ * - **Left-drag** turns the view about the centre while that is on screen,
+ *   else about what is under the pointer (`turnPivot`). The horizon stays
+ *   level. On a floor the camera stays above it and then looks up from where
+ *   it stands; a lone model may be seen from below. One finger on touch.
+ * - **Right- or middle-drag**, Shift / Ctrl + left (or any left-drag for who
+ *   had chosen that, `readDragMoves`): slides the view in the screen plane,
+ *   no turn; the point pressed stays under the cursor.
+ * - **Right-click** opens the menu at the mouse (`view`).
  * - **Wheel / pinch** zooms toward the point under the cursor, each notch a
  *   share of the distance to it, stopping just short of the surface; a
  *   further wheel-in walks camera and target on through (`dollyThrough`),
@@ -222,6 +229,9 @@ export function CameraRig({
   dollyThrough = true,
   floor = true,
   minNear = 0.05,
+  view = null,
+  insetRight,
+  solids,
 }: {
   target: [number, number, number]
   /** How far off the floor plane still counts as under the cursor (m) -
@@ -244,6 +254,13 @@ export function CameraRig({
   floor?: boolean
   /** The least the near plane may be (m). */
   minNear?: number
+  /** The view's state for the menu at the mouse, the keys and the toolbar. */
+  view?: ViewControl | null
+  /** Pixels at the right of the canvas that a panel covers: what is flown to
+   * stands in the middle of the rest. */
+  insetRight?: () => number
+  /** What a view flown to must not be behind: the room's walls. */
+  solids?: readonly Solid[]
 }) {
   const invalidate = useThree((s) => s.invalidate)
   const camera = useThree((s) => s.camera) as
@@ -257,11 +274,28 @@ export function CameraRig({
   const targetRef = useRef(new THREE.Vector3(...target))
   // The opening view's direction (target → eye): what Fit all returns to.
   const homeDir = useRef<Vec3>([0.55, 0.6, 0.45])
+  // The view as it was placed: a lone object turns about its middle while
+  // the view takes in all of it, and Fit all without bounds goes back here.
+  const homeRef = useRef<{ pos: Vec3; target: Vec3 } | null>(null)
+  // The views before the last jumps, newest last.
+  const jumpsRef = useRef<{ pos: Vec3; target: Vec3 }[]>([])
+  const goingBack = useRef(false)
+  // The view asked for is of the whole plan: a panel may cover a corner of it.
+  const asWhole = useRef(false)
   const fly = useRef<Fly | null>(null)
   const api = useRef<NavApi | null>(null)
   const pressed = useRef<Set<string>>(new Set())
   // The clicked pivot (null: orbit about the target).
   const pivotRef = useRef<THREE.Vector3 | null>(null)
+  // What the marker is drawn at: the centre just set, or what a drag turns
+  // about.
+  const markerAt = useRef<Vec3>([0, 0, 0])
+  const spotRef = useRef<{
+    pick: (x: number, y: number) => ViewSpot
+    setCentre: (point: Vec3) => void
+  } | null>(null)
+  /** Someone walks in this view, or is just letting the camera go. */
+  const walks = useCallback(() => !!view && (view.walking || view.held), [view])
   // Where an eased gesture is taking the camera (null: settled).
   const goalRef = useRef<Pose | null>(null)
   // The pivot marker: when it was set (s), and whether an orbit holds it.
@@ -282,6 +316,8 @@ export function CameraRig({
     bounds,
     floor,
     minNear,
+    insetRight,
+    solids,
   })
   opts.current = {
     maxDistance,
@@ -290,6 +326,8 @@ export function CameraRig({
     bounds,
     floor,
     minNear,
+    insetRight,
+    solids,
   }
 
   const marker = useMemo(() => {
@@ -325,6 +363,10 @@ export function CameraRig({
     targetRef.current.set(tx, ty, tz)
     const d = camera.position.clone().sub(targetRef.current)
     if (d.lengthSq() > 0) homeDir.current = tuple(d.normalize())
+    homeRef.current = {
+      pos: tuple(camera.position),
+      target: tuple(targetRef.current),
+    }
     camera.lookAt(targetRef.current)
     camera.updateMatrixWorld()
     goalRef.current = null
@@ -343,6 +385,10 @@ export function CameraRig({
         const cam = cameraRef.current
         cam.lookAt(targetRef.current)
         cam.updateMatrixWorld()
+        homeRef.current = {
+          pos: tuple(cam.position),
+          target: tuple(targetRef.current),
+        }
         goalRef.current = null
         pivotRef.current = null
         fly.current = null
@@ -376,7 +422,15 @@ export function CameraRig({
     // Set when a press travelled: the click (and context menu) that ends
     // it is swallowed before the scene's own handlers see it.
     let dragged = false
-    let downAt: { x: number; y: number; button: number } | null = null
+    let downAt: {
+      id: number
+      x: number
+      y: number
+      button: number
+      at: number
+      pan: boolean
+      alt: boolean
+    } | null = null
     let wheelAnchor: (Anchor & { x: number; y: number; at: number }) | null =
       null
     let wheelKind: { kind: WheelGesture; at: number } | null = null
@@ -392,13 +446,24 @@ export function CameraRig({
 
     const clampFloor = (p: { pos: THREE.Vector3; target: THREE.Vector3 }) => {
       if (!opts.current.floor) return
-      if (p.pos.y < CAMERA_MIN_Y) p.pos.y = CAMERA_MIN_Y
-      if (p.target.y < TARGET_MIN_Y) p.target.y = TARGET_MIN_Y
+      const r = aboveFloor(
+        tuple(p.pos),
+        tuple(p.target),
+        CAMERA_MIN_Y,
+        TARGET_MIN_Y
+      )
+      p.pos.set(...r.cam)
+      p.target.set(...r.target)
     }
 
     /** Ease toward `p` (applied in the frame loop). */
-    const goTo = (p: Pose) => {
+    const goTo = (p: Pose, turning = false) => {
       clampFloor(p)
+      // A zoom in the middle of a turn: the turn goes on from there.
+      if (!turning && gesture?.mode === "orbit") {
+        gesture.from = p
+        gesture.yaw = gesture.pitch = 0
+      }
       goalRef.current = p
       markCameraMoving()
       invalidate()
@@ -438,14 +503,21 @@ export function CameraRig({
         const m = (Array.isArray(mat) ? mat[0] : mat) as
           THREE.Material | undefined
         if (m?.transparent && m.opacity < 0.05) continue
-        let up = false
-        if (hit.face && opts.current.floor) {
+        let normal: Vec3 | null = null
+        if (hit.face) {
           _normal
             .copy(hit.face.normal)
             .transformDirection(hit.object.matrixWorld)
-          up = _normal.y > 0.9
+          // The side that is seen, on a surface with two.
+          if (_normal.dot(ray.direction) > 0) _normal.negate()
+          normal = tuple(_normal)
         }
-        return { point: tuple(hit.point), kind: up ? "floor" : "object" }
+        const up = opts.current.floor && !!normal && normal[1] > 0.9
+        return {
+          point: tuple(hit.point),
+          normal,
+          kind: up ? "floor" : "object",
+        }
       }
       const o = tuple(ray.origin)
       const dir = tuple(ray.direction)
@@ -454,6 +526,7 @@ export function CameraRig({
         if (t != null && t < opts.current.maxDistance * 2)
           return {
             point: [o[0] + dir[0] * t, o[1] + dir[1] * t, o[2] + dir[2] * t],
+            normal: [0, 1, 0],
             kind: "floor",
           }
       }
@@ -464,6 +537,7 @@ export function CameraRig({
       )
       return {
         point: [o[0] + dir[0] * d, o[1] + dir[1] * d, o[2] + dir[2] * d],
+        normal: null,
         kind: "free",
       }
     }
@@ -498,36 +572,57 @@ export function CameraRig({
       )
     }
 
-    /** Whether the clicked pivot is still on screen. */
-    const pivotShown = () => {
-      const p = pivotRef.current
-      if (!p) return false
+    /** Look around is on. Walking has its own hands (walk-rig). */
+    const looking = () => !walks() && readCameraMode() === "look"
+
+    const shown = (p: Vec3) => {
       camera.updateMatrixWorld()
-      const v = p.clone().project(camera)
+      const v = _v.set(...p).project(camera)
       return inView([v.x, v.y, v.z])
     }
 
-    /** A click at a surface: pivot there, nothing moves. */
-    const setPivotAt = (clientX: number, clientY: number) => {
-      const a = pick(clientX, clientY)
-      if (a.kind === "free") return
+    /** Turn about `point` from now on; nothing moves. */
+    const setCentre = (point: Vec3) => {
       const p = base()
       const { fwd } = axesOf(p.pos, p.target)
       const r = clickPivot(
         tuple(p.pos),
         tuple(fwd),
-        a.point,
+        point,
         opts.current.minDistance
       )
       pivotRef.current = new THREE.Vector3(...r.pivot)
       if (goalRef.current) goalRef.current.target.set(...r.target)
       else targetRef.current.set(...r.target)
+      markerAt.current = point
       markerRef.current = { at: performance.now() / 1000, held: false }
       invalidate()
     }
+    spotRef.current = { pick, setCentre }
+
+    /** The scene lets go of what the pointer is over. */
+    const unhover = () =>
+      get().events.handlers?.onPointerLeave(new PointerEvent("pointerleave"))
+
+    /** The pointer over the canvas says what a click does. And the scene
+     * takes no part in what is the camera's: nothing lights up under a drag,
+     * nor at all in Look around. */
+    const cursor = () => {
+      if (walks()) return
+      const mine = !!gesture || looking()
+      if (get().events.enabled === mine) {
+        if (mine) unhover()
+        get().setEvents({ enabled: !mine })
+      }
+      el.style.cursor = gesture ? "grabbing" : looking() ? "crosshair" : ""
+    }
+    cursor()
+    const offMode = subscribeCameraMode(cursor)
+    const offView = view?.subscribe(cursor)
 
     // ── Wheel ───────────────────────────────────────────────────────────
     const onWheel = (e: WheelEvent) => {
+      if (walks()) return
       e.preventDefault()
       interrupt()
       const now = performance.now()
@@ -632,15 +727,54 @@ export function CameraRig({
     }
 
     // ── Pointer gestures ────────────────────────────────────────────────
+    /** The middle of a lone object while the view takes in all of it: it
+     * then turns on the spot, wherever on it the drag began. */
+    const wholeObject = (p: Pose): Vec3 | null => {
+      const home = homeRef.current
+      if (!home || opts.current.bounds || !shown(home.target)) return null
+      const seen = _v.set(...home.target).distanceTo(p.pos)
+      const placed = _v
+        .set(...home.target)
+        .distanceTo(new THREE.Vector3(...home.pos))
+      return isOrtho(camera) || seen > placed * 0.6 ? home.target : null
+    }
+
     const startOrbit = (id: number, x: number, y: number, alt: boolean) => {
-      let pivot: Vec3 = tuple(base().target)
-      if (alt) {
-        const a = pick(x, y)
-        if (a.kind !== "free") pivot = a.point
-      } else if (pivotShown()) {
-        pivot = tuple(pivotRef.current!)
+      const from = base()
+      const centre =
+        !alt && pivotRef.current && shown(tuple(pivotRef.current))
+          ? tuple(pivotRef.current)
+          : null
+      const whole = centre || alt ? null : wholeObject(from)
+      const a = centre || whole ? null : pick(x, y)
+      const pivot = turnPivot({
+        centre,
+        whole,
+        under:
+          a && a.kind !== "free"
+            ? {
+                point: a.point,
+                distance: _v.set(...a.point).distanceTo(from.pos),
+              }
+            : null,
+        target: tuple(from.target),
+        targetDistance: from.pos.distanceTo(from.target),
+      })
+      markerAt.current = pivot
+      gesture = {
+        mode: "orbit",
+        id,
+        x,
+        y,
+        pivot,
+        from: {
+          pos: from.pos.clone(),
+          target: from.target.clone(),
+          zoom: from.zoom,
+        },
+        yaw: 0,
+        pitch: 0,
       }
-      gesture = { mode: "orbit", id, x, y, pivot }
     }
 
     const startPan = (id: number, x: number, y: number) => {
@@ -667,9 +801,9 @@ export function CameraRig({
       pan: boolean,
       alt: boolean
     ) => {
-      // Pan mode locks rotation: every drag pans.
-      if (pan || readCameraMode() === "pan") startPan(id, x, y)
+      if (pan || readDragMoves()) startPan(id, x, y)
       else startOrbit(id, x, y, alt)
+      cursor()
     }
 
     const pinchState = () => {
@@ -700,8 +834,12 @@ export function CameraRig({
       }
     }
 
+    /** Whether a click sets the centre instead of going to the scene. */
+    const takesClick = (alt: boolean) => alt || looking()
+    let clickAlt = false
+
     const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === "mouse" && e.button > 2) return
+      if (walks() || (e.pointerType === "mouse" && e.button > 2)) return
       // Middle-drag pans here, not the browser's autoscroll.
       if (e.button === 1) e.preventDefault()
       interrupt()
@@ -712,34 +850,64 @@ export function CameraRig({
         // A synthetic or already-released pointer - nothing to capture.
       }
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-      if (pointers.size === 1)
-        downAt = { x: e.clientX, y: e.clientY, button: e.button }
+      if (pointers.size === 1) {
+        downAt = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          button: e.button,
+          at: performance.now(),
+          pan:
+            e.button === 1 ||
+            e.button === 2 ||
+            (e.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey)),
+          alt: e.altKey,
+        }
+        // Nothing moves yet: the drag begins once the press has left its
+        // spot, so a click never nudges the view.
+        gesture = null
+        return
+      }
       if (pointers.size === 2) {
+        dragged = true
         startPinch()
         return
       }
-      if (pointers.size > 2) return
-      const pan =
-        e.button === 1 ||
-        e.button === 2 ||
-        (e.button === 0 && (e.shiftKey || e.ctrlKey || e.metaKey))
-      startDrag(e.pointerId, e.clientX, e.clientY, pan, e.altKey)
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      if (view) {
+        view.pointer = { x: e.clientX, y: e.clientY }
+        view.over = true
+      }
       if (!pointers.has(e.pointerId)) return
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (
         downAt &&
-        Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > CLICK_SLOP_PX
-      )
+        !dragged &&
+        pastSlop(e.clientX - downAt.x, e.clientY - downAt.y)
+      ) {
         dragged = true
+        if (controls.enabled && pointers.size === 1) {
+          // The point pressed stays under a sliding view; a turn begins
+          // where the pointer is now, without a jump.
+          const at = downAt.pan || readDragMoves() ? downAt : null
+          startDrag(
+            e.pointerId,
+            at?.x ?? e.clientX,
+            at?.y ?? e.clientY,
+            downAt.pan,
+            downAt.alt
+          )
+        }
+      }
       const g = gesture
       if (!g) return
       // Something in the scene took the drag (a port being moved).
       if (!controls.enabled) {
         gesture = null
         if (markerRef.current?.held) markerRef.current = null
+        cursor()
         return
       }
       if (g.mode === "pinch") {
@@ -793,27 +961,26 @@ export function CameraRig({
         const pitch = (-2 * Math.PI * (e.clientY - g.y)) / h
         g.x = e.clientX
         g.y = e.clientY
-        const p = base()
-        const r = orbitLimited(
-          tuple(p.pos),
-          tuple(p.target),
+        g.yaw += yaw
+        const from = tuple(g.from.pos)
+        const to = tuple(g.from.target)
+        g.pitch = clampPitch(from, to, g.pitch + pitch)
+        const r = orbitView(
+          from,
+          to,
           g.pivot,
-          yaw,
-          pitch,
-          opts.current.floor
-            ? { maxPolar: FLOOR_MAX_POLAR, minY: CAMERA_MIN_Y }
-            : { maxPolar: MODEL_MAX_POLAR }
+          g.yaw,
+          g.pitch,
+          opts.current.floor ? CAMERA_MIN_Y : -Infinity
         )
-        p.pos.set(...r.cam)
-        p.target.set(...r.target)
-        if (dragged) {
-          // Show what it turns about while it turns.
-          const pv = pivotRef.current
-          if (!pv || pv.distanceToSquared(_v.set(...g.pivot)) > 0)
-            pivotRef.current = new THREE.Vector3(...g.pivot)
-          markerRef.current = { at: 0, held: true }
+        const p: Pose = {
+          pos: new THREE.Vector3(...r.cam),
+          target: new THREE.Vector3(...r.target),
+          zoom: g.from.zoom,
         }
-        goTo(p)
+        // Show what it turns about while it turns.
+        markerRef.current = { at: 0, held: true }
+        goTo(p, true)
         return
       }
       const off = new THREE.Vector3(
@@ -839,17 +1006,27 @@ export function CameraRig({
           held: false,
         }
       if (pointers.size === 0) {
-        // A click, not a drag: the pivot moves to what was clicked. The
-        // click itself goes on to the scene untouched.
-        if (
-          !dragged &&
-          downAt?.button === 0 &&
+        // A second press of the mouse's other buttons may end this one.
+        const still =
           e.type === "pointerup" &&
-          gesture?.mode !== "pinch" &&
-          controls.enabled
-        )
-          setPivotAt(e.clientX, e.clientY)
+          !!downAt &&
+          isClick(dragged, performance.now() - downAt.at)
+        // Held down without moving is not a click either.
+        if (!still) dragged = true
+        else if (controls.enabled) {
+          if (downAt!.button === 0 && takesClick(downAt!.alt)) {
+            const a = pick(e.clientX, e.clientY)
+            if (a.kind !== "free") setCentre(a.point)
+          } else if (downAt!.button === 2 && view)
+            view.askMenu({
+              x: e.clientX,
+              y: e.clientY,
+              spot: pick(e.clientX, e.clientY),
+            })
+        }
         gesture = null
+        cursor()
+        clickAlt = !!downAt?.alt
         downAt = null
         invalidate()
         return
@@ -865,15 +1042,31 @@ export function CameraRig({
     // Capture phase on the canvas: the scene's click handlers listen on
     // the canvas's parent, so a swallowed click never reaches them.
     const onClickCapture = (e: MouseEvent) => {
-      if (dragged) {
+      if (!walks() && (dragged || takesClick(clickAlt))) {
         e.stopPropagation()
         dragged = false
+        clickAlt = false
+        return
       }
+      // A click is what the rig says it is: fiber only counts a click on
+      // nothing within 2 px, and a hand that shook 3 left the selection.
+      const at = get().internal.initialClick
+      at[0] = e.offsetX
+      at[1] = e.offsetY
+    }
+    const onDoubleClick = (e: MouseEvent) => {
+      if (!takesClick(e.altKey)) return
+      e.stopPropagation()
+      const a = pick(e.clientX, e.clientY)
+      if (a.kind !== "free") api.current?.goTo(a)
+    }
+    const onLeave = () => {
+      if (view) view.over = false
     }
     const onContextMenu = (e: MouseEvent) => {
       // The canvas has no browser menu - right-drag is pan.
       e.preventDefault()
-      if (dragged) e.stopPropagation()
+      if (dragged || looking()) e.stopPropagation()
     }
 
     el.style.touchAction = "none"
@@ -882,7 +1075,9 @@ export function CameraRig({
     el.addEventListener("pointermove", onPointerMove)
     el.addEventListener("pointerup", onPointerUp)
     el.addEventListener("pointercancel", onPointerUp)
+    el.addEventListener("pointerleave", onLeave)
     el.addEventListener("click", onClickCapture, true)
+    el.addEventListener("dblclick", onDoubleClick, true)
     el.addEventListener("contextmenu", onContextMenu, true)
     return () => {
       el.removeEventListener("wheel", onWheel)
@@ -890,10 +1085,16 @@ export function CameraRig({
       el.removeEventListener("pointermove", onPointerMove)
       el.removeEventListener("pointerup", onPointerUp)
       el.removeEventListener("pointercancel", onPointerUp)
+      el.removeEventListener("pointerleave", onLeave)
       el.removeEventListener("click", onClickCapture, true)
+      el.removeEventListener("dblclick", onDoubleClick, true)
+      offMode()
+      offView?.()
+      get().setEvents({ enabled: true })
+      el.style.cursor = ""
       el.removeEventListener("contextmenu", onContextMenu, true)
     }
-  }, [gl, camera, scene, invalidate, requestRef, controls])
+  }, [gl, camera, scene, invalidate, requestRef, controls, view, get, walks])
 
   // The framing calls, for keys and HUD buttons outside the canvas.
   useEffect(() => {
@@ -924,44 +1125,177 @@ export function CameraRig({
         )
       },
       fitAll() {
+        asWhole.current = true
         const raw = opts.current.bounds
         const b = typeof raw === "function" ? raw() : raw
-        if (!b) return
+        if (!b) {
+          const home = homeRef.current
+          if (home) request({ position: home.pos, target: home.target })
+          return
+        }
         request(
           frameBox(b.min, b.max, homeDir.current, fovY(), aspect(), {
             margin: 1.05,
           })
         )
       },
+      fitFrom(side) {
+        const raw = opts.current.bounds
+        const b = typeof raw === "function" ? raw() : raw
+        if (!b) return
+        asWhole.current = true
+        const dir: Vec3 =
+          side === "top" ? [0, 1, 0.001] : [0, Math.sin(0.35), Math.cos(0.35)]
+        request(frameBox(b.min, b.max, dir, fovY(), aspect(), { margin: 1.05 }))
+      },
+      setCentre: (point) => spotRef.current?.setCentre(point),
+      clearCentre() {
+        pivotRef.current = null
+      },
+      goTo(spot) {
+        const [px, py, pz] = spot.point
+        const from = camera.position
+        const d = from.distanceTo(_v.set(px, py, pz))
+        const near = Math.max(
+          opts.current.minDistance * 4,
+          Math.min(d * GO_SHARE, opts.current.floor ? GO_MAX_M : Infinity)
+        )
+        const k = d > 0 ? near / d : 0
+        request({
+          target: spot.point,
+          position: [
+            px + (from.x - px) * k,
+            Math.max(
+              py + (from.y - py) * k,
+              opts.current.floor ? CAMERA_MIN_Y : -Infinity
+            ),
+            pz + (from.z - pz) * k,
+          ],
+        })
+      },
+      lookAt(spot) {
+        if (!spot.normal) return
+        const n = new THREE.Vector3(...spot.normal)
+        // An upright face is looked at level, even when it leans a little.
+        if (Math.abs(n.y) < 0.35) n.setY(0)
+        // Straight above or below keeps the way that is up on screen.
+        else if (Math.hypot(n.x, n.z) < 0.02) {
+          camera.getWorldDirection(_fwd).setY(0)
+          if (_fwd.lengthSq() > 1e-8) n.addScaledVector(_fwd.normalize(), -0.02)
+        }
+        n.normalize()
+        const at = new THREE.Vector3(...spot.point)
+        const d = Math.max(
+          opts.current.minDistance * 4,
+          Math.min(
+            camera.position.distanceTo(at),
+            opts.current.floor ? GO_MAX_M : Infinity
+          )
+        )
+        const position = at.clone().addScaledVector(n, d)
+        if (opts.current.floor) position.y = Math.max(position.y, CAMERA_MIN_Y)
+        request({ target: spot.point, position: tuple(position) })
+      },
+      back() {
+        const to = jumpsRef.current.pop()
+        if (!to) return false
+        goingBack.current = true
+        request({ target: to.target, position: to.pos })
+        if (view) {
+          view.jumps = jumpsRef.current.length
+          view.changed()
+        }
+        return true
+      },
+      remember() {
+        jumpsRef.current = [
+          ...jumpsRef.current,
+          { pos: tuple(camera.position), target: tuple(targetRef.current) },
+        ].slice(-HISTORY)
+        if (view) {
+          view.jumps = jumpsRef.current.length
+          view.changed()
+        }
+      },
+      ahead() {
+        const r = gl.domElement.getBoundingClientRect()
+        const seen = spotRef.current?.pick(
+          r.left + r.width / 2,
+          r.top + r.height / 2
+        )
+        return seen && seen.kind !== "free"
+          ? seen.point
+          : tuple(targetRef.current)
+      },
+      spotAt: (x, y) =>
+        spotRef.current?.pick(x, y) ?? {
+          point: tuple(targetRef.current),
+          normal: null,
+          kind: "free",
+        },
     }
     api.current = calls
     if (navRef) navRef.current = calls
+    if (view) view.nav = calls
     return () => {
       api.current = null
       if (navRef) navRef.current = null
+      if (view) view.nav = null
     }
-  }, [navRef, camera, invalidate, requestRef])
+  }, [navRef, camera, gl, invalidate, requestRef, view])
 
   useEffect(() => {
-    if (!keyboard) return
     const onKeyDown = (e: KeyboardEvent) => {
-      // Leave browser/app shortcuts (Alt+Left history, Ctrl+A…) alone.
+      if (isEditableTarget(e.target) || layerOpen()) return
+      // The room has the keys; a view on a page only while the pointer is
+      // over it.
+      if (!keyboard && !view?.over) return
+      // Back to the last view - with none left, the browser's own Back.
+      if (e.altKey && e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey) {
+        if (api.current?.back()) e.preventDefault()
+        return
+      }
+      // Leave browser/app shortcuts (Ctrl+A…) alone.
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (isEditableTarget(e.target)) return
-      if (e.key === "0" || e.key === "Home") {
-        if (!opts.current.bounds) return
+      if (e.key === "1" || e.key === "2") {
+        view?.stopWalk()
+        setCameraMode(e.key === "1" ? "select" : "look")
+        return
+      }
+      if (e.key === "3" && view?.canWalk) {
+        if (view.walking) view.stopWalk()
+        else view.startWalk()
+        return
+      }
+      if (
+        (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) &&
+        view?.openMenu &&
+        view.pointer &&
+        !walks()
+      ) {
+        e.preventDefault()
+        const { x, y } = view.pointer
+        view.askMenu({ x, y, spot: api.current!.spotAt(x, y) })
+        return
+      }
+      // Held: a drag on a handle, or a view through a camera.
+      if (!controls.enabled) return
+      // A slider or a menu in the panel took the key.
+      if (e.defaultPrevented) return
+      if (e.key === "0" || (keyboard && e.key === "Home")) {
         e.preventDefault()
         api.current?.fitAll()
         return
       }
+      if (!keyboard) return
       const key = normalizeKey(e.key)
-      if (!NAV_KEYS.has(key)) return
+      if (walks() || !NAV_KEYS.has(key)) return
       // Only keys whose default scrolls the page; w/a/s/d/c/Shift stay
       // untouched (and Escape is never ours - the scene's flows own it).
       if (PAGE_SCROLL_KEYS.has(key)) e.preventDefault()
-      // First nav key of a session: land any eased move, then pull the
-      // orbit target to ~3 m ahead so the walk speed fits the near view.
-      // Idempotent afterwards - key pans move camera and target together.
+      // First nav key of a session: land any eased move, then put the target
+      // at the depth of what is looked at, so the speed fits it - quick
+      // across a hall, slow in front of a rack.
       if (pressed.current.size === 0) {
         const g = goalRef.current
         if (g) {
@@ -969,11 +1303,22 @@ export function CameraRig({
           targetRef.current.copy(g.target)
           goalRef.current = null
         }
-        const pulled = pullInTarget(
-          tuple(camera.position),
-          tuple(targetRef.current)
+        const r = gl.domElement.getBoundingClientRect()
+        const seen = spotRef.current?.pick(
+          r.left + r.width / 2,
+          r.top + r.height / 2
         )
-        if (pulled) targetRef.current.set(pulled[0], pulled[1], pulled[2])
+        if (seen && seen.kind !== "free") {
+          const { fwd } = axesOf(camera.position, targetRef.current)
+          targetRef.current.set(
+            ...targetAtDepth(
+              tuple(camera.position),
+              tuple(fwd),
+              seen.point,
+              opts.current.minDistance
+            )
+          )
+        }
       }
       pressed.current.add(key)
       // Driving the camera overrides an in-flight (or just-requested) fly-to.
@@ -999,7 +1344,7 @@ export function CameraRig({
       window.removeEventListener("keyup", onKeyUp)
       window.removeEventListener("blur", onBlur)
     }
-  }, [keyboard, invalidate, requestRef, camera])
+  }, [keyboard, invalidate, requestRef, camera, gl, view, walks, controls])
 
   // The nearest thing to the camera, for the near plane: the distance to
   // every visible mesh's box - floors, zones and walls too, which turn off
@@ -1018,6 +1363,31 @@ export function CameraRig({
     return best <= reach * 2 ? best : Infinity
   }
 
+  /** The view asked for, moved over so that its middle is the middle of what
+   * a panel at the right leaves free. */
+  const besidePanel = (
+    cam: THREE.PerspectiveCamera | THREE.OrthographicCamera,
+    to: FlyToRequest
+  ): FlyToRequest => {
+    const w = gl.domElement.clientWidth
+    const px = Math.min(opts.current.insetRight?.() ?? 0, w * 0.6)
+    if (px <= 0 || isOrtho(cam)) return to
+    const { right } = axesOf(to.position, to.target)
+    const perPx = worldPerPixel(
+      {
+        kind: "perspective",
+        fovY: (cam.fov * Math.PI) / 180,
+        depth: to.position.distanceTo(to.target),
+      },
+      gl.domElement.clientHeight
+    )
+    const off = right.multiplyScalar((px / 2) * perPx)
+    return {
+      target: to.target.clone().add(off),
+      position: to.position.clone().add(off),
+    }
+  }
+
   useFrame((state, delta) => {
     const cam = state.camera as
       THREE.PerspectiveCamera | THREE.OrthographicCamera
@@ -1031,12 +1401,39 @@ export function CameraRig({
     // arrives, whatever moved the camera.
     if (isCameraSettling()) invalidate()
 
+    // Someone walks: the camera is theirs. A flight asked for ends that, and
+    // waits until it is let go.
+    if (walks()) {
+      goalRef.current = null
+      fly.current = null
+      pressed.current.clear()
+      if (requestRef.current) view?.stopWalk()
+    }
+
     // Pick up a new request.
-    if (requestRef.current) {
-      const to = requestRef.current
+    if (requestRef.current && !walks()) {
+      const asked = requestRef.current
       requestRef.current = null
       goalRef.current = null
       pivotRef.current = null
+      const to =
+        goingBack.current || asWhole.current
+          ? asked
+          : besidePanel(cam, {
+              target: asked.target,
+              position: new THREE.Vector3(
+                ...standClear(
+                  tuple(asked.target),
+                  tuple(asked.position),
+                  opts.current.solids ?? []
+                )
+              ),
+            })
+      asWhole.current = false
+      // What Back returns to: where the view was, unless this is a Back.
+      if (!goingBack.current && cam.position.distanceTo(to.position) > 1e-3)
+        api.current?.remember()
+      goingBack.current = false
       const travel = Math.max(
         cam.position.distanceTo(to.position),
         tgt.distanceTo(to.target)
@@ -1110,8 +1507,14 @@ export function CameraRig({
         tgt.y += dy
         tgt.z += dz
         if (opts.current.floor) {
-          if (cam.position.y < CAMERA_MIN_Y) cam.position.y = CAMERA_MIN_Y
-          if (tgt.y < TARGET_MIN_Y) tgt.y = TARGET_MIN_Y
+          const r = aboveFloor(
+            tuple(cam.position),
+            tuple(tgt),
+            CAMERA_MIN_Y,
+            TARGET_MIN_Y
+          )
+          cam.position.set(...r.cam)
+          tgt.set(...r.target)
         }
         cam.lookAt(tgt)
         markCameraMoving()
@@ -1167,11 +1570,11 @@ export function CameraRig({
 
     // The pivot marker: fades in on a click, full while an orbit turns.
     const m = markerRef.current
-    const pivot = pivotRef.current
-    if (m && pivot) {
+    const pivot = _v.set(...markerAt.current)
+    if (m) {
       const t = m.held ? 0 : performance.now() / 1000 - m.at
       const o = markerOpacity(t, reduced, m.held)
-      marker.material.opacity = o * 0.9
+      marker.material.opacity = o * 0.75
       marker.visible = o > 0
       marker.position.copy(pivot)
       const viewH = isOrtho(cam)

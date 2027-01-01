@@ -109,6 +109,34 @@ export function roomLevelK(cellMm: number, cell: number): number {
   return kForPpm(ROOM_ENTER_PX_PER_M * 1.15, cellMm, cell)
 }
 
+/** What is kept in view round a tile zoomed to, cells each side. */
+const TILE_ZOOM_ROUND = 3
+
+/** The view a click on a tile's callout zooms to: the tile in the middle
+ * with a little round it, at the detail level. Null when the view is about
+ * that close already - the click only selects then. */
+export function tileZoomView(
+  tile: { x: number; y: number; width: number; height: number },
+  view: Transform,
+  vw: number,
+  vh: number,
+  { cell, cellMm }: { cell: number; cellMm: number }
+): Transform | null {
+  if (!(vw > 0 && vh > 0)) return null
+  const v = fitBoxView(
+    {
+      x: tile.x - TILE_ZOOM_ROUND,
+      y: tile.y - TILE_ZOOM_ROUND,
+      w: tile.width + TILE_ZOOM_ROUND * 2,
+      h: tile.height + TILE_ZOOM_ROUND * 2,
+    },
+    vw,
+    vh,
+    { cell, minK: rowZoomMinK(cellMm, cell) }
+  )
+  return v.k < view.k * ZOOM_IN_STEP ? null : v
+}
+
 /** The least a click on a row's bar zooms to: the detail level. */
 export function rowZoomMinK(cellMm: number, cell: number): number {
   return kForPpm(DETAIL_ENTER_PX_PER_M * 1.1, cellMm, cell)

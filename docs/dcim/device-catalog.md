@@ -69,6 +69,12 @@ The **Rack mounting** card is for devices whose ears can be put in other places 
 
 A device then has **Ear position** on its form. You can't remove a position that a device uses.
 
+## Camera lenses {#camera-lenses}
+
+The **Camera lenses** card has how wide each lens of a camera sees, in degrees **Across** and **Up/down**. The data
+sheet has both. For a zoom lens, also fill in the two **zoomed** fields. A [floor plan](../features/floor-plans/equipment.md#camera-views-and-coverage)
+then shows what the camera sees. A type from a model pack often has its lenses already.
+
 ## Find and clean up types {#filtering}
 
 The list has filters for manufacturer, height, photos, panel, lifecycle and tags. **Usage → Unused** finds types without devices.

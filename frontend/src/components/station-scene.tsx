@@ -15,7 +15,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { PortsToggle } from "@/components/ports-toggle"
+import { ViewButtons } from "@/components/view-buttons"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { Loading } from "@/components/loading"
 import { BarButton } from "@/components/map-toolbar"
@@ -31,6 +32,9 @@ import {
 } from "@/components/floorplan3d/cabinet-interior"
 import type { CabinetModels } from "@/components/floorplan3d/cabinet-interior"
 import type { FlyToRequest } from "@/components/floorplan3d/camera-rig"
+import { useEscapeLadder } from "@/components/floorplan3d/escape"
+import { ViewControl } from "@/components/floorplan3d/view-control"
+import { ViewMenu } from "@/components/floorplan3d/view-menu"
 import { OBJECT_VIEWS, fitBoxView } from "@/components/floorplan3d/object-view"
 import type { ObjectView } from "@/components/floorplan3d/object-view"
 import {
@@ -136,6 +140,17 @@ export default function StationScene({
   const flyToRef = useRef<FlyToRequest | null>(null)
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
+  const [view] = useState(() => new ViewControl())
+  useEscapeLadder(
+    {
+      clear: () => {
+        if (picked) onPick(null)
+        return !!picked
+      },
+    },
+    view,
+    !!picked
+  )
   const look = (v: ObjectView) => {
     const vp = viewpoint(v)
     flyToRef.current = {
@@ -178,9 +193,8 @@ export default function StationScene({
             <BarButton onClick={() => look("front")}>Front</BarButton>
             <BarButton onClick={() => look("rear")}>Rear</BarButton>
           </div>
-          <CameraModeToggle />
+          <PortsToggle />
           <BarButton
-            className="ml-auto"
             onClick={() =>
               downloadStagePng(captureRef.current, `${name}-3d.png`)
             }
@@ -210,6 +224,7 @@ export default function StationScene({
               maxDistance: start.dist * 4,
               requestRef: flyToRef,
               keyboard: false,
+              view,
             }}
             stamp={`${picked}|${hovered?.device.id}`}
             invalidateRef={invalidateRef}
@@ -262,7 +277,11 @@ export default function StationScene({
             <ShadowFloor size={Math.max(box.width, box.height) * 6} />
           </Stage>
         )}
+        {supported && ready && (
+          <ViewButtons onReset={() => look("angle")} besideBar />
+        )}
         {children}
+        <ViewMenu view={view} />
       </div>
       {supported && !legendIsEmpty(legend) && (
         <FaceplateLegend

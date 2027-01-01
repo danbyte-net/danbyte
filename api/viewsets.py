@@ -3850,7 +3850,7 @@ class DeviceTypeViewSet(DeviceTypeCopyMixin, CatalogLocalityMixin, CloneableMixi
         "cooling_method", "heat_output_w",
         "weight", "weight_unit", "subdevice_role", "exclude_from_utilization",
         "width_mm", "height_mm", "depth_mm", "din_profiles", "din_rail_mm",
-        "description",
+        "camera", "description",
         "release_date", "end_of_sale", "end_of_security_updates",
         "end_of_support", "lifecycle_url",
     )
@@ -9549,7 +9549,7 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
         # them (#188).
         from .models import Document
 
-        if self.action in ("scene", "cords", "export_pdf_file", "move", "kit_model"):
+        if self.action in ("scene", "cords", "connected", "export_pdf_file", "move", "kit_model"):
             # The scene loads its own geometry (api.scene_geo), and a print
             # link only checks the rack is still in view; the figures below
             # would only be thrown away.
@@ -9968,11 +9968,13 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
         tenant = _get_active_tenant(request)
         types = scene_geo.prepare_rack_models([loaded], request.user, tenant)
+        look_ctx = scene_geo.look_context(request.user, tenant)
         doc = scene_geo.rack_geo(
             loaded, scene_geo.image_url(request), scene_geo.power_feed_types([loaded]),
-            types, scene_geo.look_context(request.user, tenant),
+            types, look_ctx,
             scene_geo.ways_geo([loaded], request.user, tenant),
         )
+        doc["managers"] = scene_geo.managers_geo([loaded], look_ctx)
         # The cables between two of its ports: only this view draws them.
         doc["cords"] = scene_geo.cords_geo(loaded.devices.all(), request.user, tenant)
         return Response(doc)
@@ -9995,6 +9997,40 @@ class RackViewSet(TableListMixin, SafeBulkDeleteMixin, ImageAttachmentMixin, Ten
 
         return Response({"cords": scene_geo.cords_geo(
             list(self._viewable_devices(rack)), request.user, _get_active_tenant(request))})
+
+    @extend_schema(
+        summary="The racks this rack has cables to, for a 3D view",
+        request=None,
+        parameters=[OpenApiParameter(
+            "limit", OpenApiTypes.INT, OpenApiParameter.QUERY,
+            default=scene_geo.CONNECTED_RACKS,
+            description=f"How many racks to return, 1 to {scene_geo.CONNECTED_RACKS_MAX}.",
+        )],
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`total`: how many racks there are. `racks`: the first `limit` of them, "
+                "the one with the most cables first, each with its `id`, `name`, "
+                "`cable_count` and `cables` (as `cords/` has them, each end with its "
+                "`rack`). Only cables, devices and racks the caller may view are in it "
+                "or counted."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="connected")
+    def connected(self, request, pk=None):
+        """The racks with a cable straight to this one, with those cables, as
+        the rack's 3D view puts them beside it."""
+        rack = self.get_object()
+        from .views import _get_active_tenant
+
+        most = scene_geo.CONNECTED_RACKS_MAX
+        raw = request.query_params.get("limit", str(scene_geo.CONNECTED_RACKS))
+        if not raw.isdecimal() or not 1 <= int(raw) <= most:
+            raise ValidationError({"limit": f"A whole number from 1 to {most}."})
+        return Response(scene_geo.connected_geo(
+            rack, list(self._viewable_devices(rack)), request.user,
+            _get_active_tenant(request), int(raw)))
 
     @extend_schema(responses={200: OpenApiTypes.BINARY})
     @action(detail=True, methods=["get"], url_path="kit-model")
@@ -16258,6 +16294,14 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "mount_tray": str(t.mount_tray_id) if t.mount_tray_id else None,
                 "mount_side": t.mount_side,
                 "mount_tilt": t.mount_tilt,
+                "aim_pan": t.aim_pan,
+                "aim_tilt": t.aim_tilt,
+                "aim_roll": t.aim_roll,
+                # A view set by hand: the camera is turned to it.
+                "fov_deg": t.fov_deg,
+                "fov_distance": t.fov_distance,
+                "fov_direction": t.fov_direction,
+                "fov_ptz": t.fov_ptz,
                 "height_above_floor_mm": device_height_mm(t, src),
                 "riser": t.riser,
                 # The risers it reaches on other floors the reader may view
@@ -16368,6 +16412,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "align_rot": plan.align_rot,
             },
             "tiles": tiles,
+            # The racks' horizontal cable managers' parts, each once.
+            "managers": scene_geo.managers_geo(racks.values(), look_ctx),
             "trays": trays,
             "raised_floors": raised_floors,
             "walls": walls,
@@ -18262,6 +18308,8 @@ class FloorPlanTileViewSet(_ViaViewMixin, _VersionCheckMixin, TenantScopedViewSe
     tenant_field = None
 
     def get_queryset(self):
+        from auth_api import rbac
+
         tenant = _get_active_tenant(self.request)
         if tenant is None:
             return self.queryset.none()
@@ -18285,6 +18333,12 @@ class FloorPlanTileViewSet(_ViaViewMixin, _VersionCheckMixin, TenantScopedViewSe
                     if slug and not _may_view_link(self.request.user, tenant, slug, val):
                         return qs.none()
                     qs = qs.filter(**{field: val})
+                    if slug:
+                        # ... nor about a plan the reader may not view.
+                        qs = qs.filter(floor_plan__in=rbac.restrict_queryset(
+                            FloorPlan.objects.filter(tenant=tenant), self.request.user,
+                            tenant, "floorplan", "view",
+                        ))
         return restrict_for_view(self, qs)
 
     def perform_create(self, serializer):

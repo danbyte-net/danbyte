@@ -5,7 +5,7 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js"
 
-import type { ModelBay, ModelEmptyMode } from "@/lib/api"
+import type { CameraAim, ModelBay, ModelEmptyMode } from "@/lib/api"
 import { ledsKey, prefersReducedMotion } from "@/lib/led-state"
 import type { DeviceLeds } from "@/lib/led-state"
 import { coversKey } from "@/lib/port-covers"
@@ -15,6 +15,7 @@ import { useStacksMode } from "@/lib/stacks-pref"
 import { disposeSerials, isBayLabel, upInModel } from "./bay-label"
 import { readEmbedded } from "./read-embedded"
 import { glbBudgetError } from "./glb-budget"
+import { turnJoints } from "./joints"
 import { applyLeds, findLeds, useLedBlink } from "./led-binding"
 import { anchorNames, assembleModel } from "./model-assembly"
 import {
@@ -24,8 +25,10 @@ import {
 } from "./model-generated"
 import type { GeneratedModelDoc } from "./model-generated"
 import { applyPortCovers, findPortCovers } from "./port-covers"
-import { usePartMotion } from "./part-motion"
+import { useMotionState, usePartMotion } from "./part-motion"
 import { keepClips } from "./part-rig"
+import { insidePorts } from "./inside-ports"
+import { usePlugOverlay } from "./plug-overlay"
 import { PortPlugs } from "./port-plugs"
 import { useStackScene } from "./stack-scene"
 import { modelRotation, modelScale } from "./world"
@@ -290,11 +293,15 @@ function load(url: string, slot: CacheSlot) {
       return parseModel(await r.arrayBuffer())
     })
     .then((scene) => {
+      // Measured as saved, as the server does; drawn with its joints at
+      // rest.
+      const box = new THREE.Box3().setFromObject(scene)
+      turnJoints(scene, null)
       done({
         status: "ready",
         scene,
         triangles: countTriangles(scene),
-        box: new THREE.Box3().setFromObject(scene),
+        box,
         anchors: anchorNames(scene),
       })
     })
@@ -480,6 +487,13 @@ export function fitMatrix(fit: ReturnType<typeof fittedModel>): THREE.Matrix4 {
     .multiply(new THREE.Matrix4().makeRotationFromEuler(fit.rotation))
 }
 
+/** The way to a model's rear, in its own frame: the side it hangs by. */
+export function backInModel(rotation: THREE.Euler): THREE.Vector3 {
+  return new THREE.Vector3(0, 0, 1).applyQuaternion(
+    new THREE.Quaternion().setFromEuler(rotation).invert()
+  )
+}
+
 /** One placed copy of a loaded model, fitted as configured. Its meshes
  * never take the pointer - the caller's hit box does, one cheap box
  * instead of a raycast through every triangle. */
@@ -495,8 +509,11 @@ export function PlacedModel({
   pluggables = "show",
   deviceId,
   serials,
+  aim = null,
   overlay,
 }: {
+  /** Where the device's joints are turned to; null is their rest. */
+  aim?: CameraAim | null
   entry: ModelEntry
   fit: ReturnType<typeof fittedModel>
   ghosted?: boolean
@@ -569,8 +586,17 @@ export function PlacedModel({
     // equal ones keeps the assembled copy.
   }, [entry.scene, partsKey, baysKey, emptyMode, upKey, serial])
   useEffect(() => () => disposeSerials(obj), [obj])
-  // A viewer with views moves this copy's parts.
+  // Its joints, before a viewer opens a part of it.
   const motion = usePartMotion()
+  const aimKey = `${aim?.aim_pan}:${aim?.aim_tilt}:${aim?.aim_roll}`
+  useLayoutEffect(() => {
+    if (turnJoints(obj, aim)) {
+      motion?.refresh()
+      invalidate()
+    }
+    // `aimKey` stands for `aim`.
+  }, [obj, aimKey, motion, invalidate])
+  // A viewer with views moves this copy's parts.
   useLayoutEffect(() => motion?.attach(obj), [motion, obj])
   // Status LEDs: each led: node's meshes take the shared material for its
   // state - on a state change only (the key), never per frame. Skipped
@@ -632,6 +658,7 @@ export function PlacedModel({
           pluggables={pluggables}
           deviceId={deviceId}
           scale={fit.scale}
+          back={backInModel(fit.rotation)}
           overlay={overlay}
         />
       </group>
@@ -655,6 +682,7 @@ export function ModelOverlays({
   pluggables = "show",
   deviceId,
   scale,
+  back,
   overlay,
 }: {
   root: THREE.Object3D
@@ -667,8 +695,15 @@ export function ModelOverlays({
   deviceId?: string
   /** The root's size in the markers' frame (the fit's scale). */
   scale: number
+  /** The way to its mounting, in the model's own frame (backInModel). */
+  back: THREE.Vector3
   overlay?: (root: THREE.Object3D, drawn: ReadonlySet<string>) => ReactNode
 }) {
+  // The ports inside its body, until a view that stands open uncovers them.
+  const [motion] = useMotionState()
+  const inside = insidePorts(root, motion?.openView)
+  const markers = usePlugOverlay()
+  useLayoutEffect(() => markers?.setInside(inside), [markers, inside])
   // A stack member's cable heads (stack-scene): their ends go to the
   // view's stack cables. Shown or ghosted by the Stacks choice - the
   // payload has none left when it is Hide (lib/stacks withStackMode).
@@ -699,6 +734,8 @@ export function ModelOverlays({
           ghost={pluggables === "ghost"}
           hidden={pluggables === "hide"}
           scale={scale}
+          inside={inside}
+          back={back}
         />
       ) : null}
       {showPlugs && leds?.stack_plugs?.length ? (

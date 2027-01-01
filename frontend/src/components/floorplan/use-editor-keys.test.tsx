@@ -138,3 +138,35 @@ describe("the P key", () => {
     ).not.toHaveBeenCalled()
   })
 })
+
+describe("the K key", () => {
+  it.each([false, true])("turns cables off and on (3D: %s)", (view3d) => {
+    const toggleCables = vi.fn()
+    renderHook(() =>
+      useEditorKeys({
+        view3d,
+        canEdit: false,
+        canToggleEdit: false,
+        onPlaceKey: vi.fn(),
+        onToggleEdit: vi.fn(),
+        traceParam: undefined,
+        tracedRef: { current: null },
+        plan: { layout_mode: "grid" } as FloorPlan,
+        ed,
+        edits: {} as TileEdits,
+        structure: {} as StructureEdits,
+        prefs: {
+          hidden: {},
+          setHiddenPref: vi.fn(),
+          toggleCables,
+        } as unknown as PlanViewPrefs,
+        hiddenTileIds: new Set(),
+        closePopover: vi.fn(),
+      })
+    )
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true })
+    expect(toggleCables).not.toHaveBeenCalled()
+    fireEvent.keyDown(window, { key: "k" })
+    expect(toggleCables).toHaveBeenCalledExactlyOnceWith(view3d)
+  })
+})

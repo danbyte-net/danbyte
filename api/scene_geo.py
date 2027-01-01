@@ -43,13 +43,15 @@ def look_context(user, tenant) -> dict:
     gets the kits' own URLs (api.rack_kits.kit_doc), and the blanking
     panels the fill draws - the tenant's ``blanking`` accessory types with a
     model, for a reader who may view pluggables (else the room draws plain
-    panels)."""
+    panels). ``types``: the tenant whose parts he may view, for
+    ``managers_geo``."""
     from .models import AccessoryType
     from .port_plugs import may_view_types
     from .rack_kits import may_view
 
     blanks = []
-    if may_view_types(user, tenant):
+    types = may_view_types(user, tenant)
+    if types:
         from .model_3d import version_of
 
         for a in AccessoryType.objects.filter(
@@ -58,7 +60,8 @@ def look_context(user, tenant) -> dict:
             blanks.append({"u_height": a.u_height, "name": a.name,
                            "model_url": f"/api/accessory-types/{a.pk}/model/"
                                         f"?v={version_of(a.model_3d)}"})
-    return {"kit_shared": may_view(user, tenant), "blanks": blanks}
+    return {"kit_shared": may_view(user, tenant), "blanks": blanks,
+            "types": tenant.pk if types else None}
 
 
 def rack_look_geo(r, ctx: dict | None) -> dict:
@@ -257,7 +260,44 @@ def pathways_geo(r) -> list[dict]:
             continue
         doc = {f: it.get(f) for f in PATHWAY_FIELDS}
         doc["id"] = it["id"]
+        if it["kind"] == "horizontal":
+            # The part it is (``managers_geo``), or the device that draws it.
+            acc, dev = it.get("accessory_type"), it.get("device")
+            doc["part"] = str(acc.pk) if acc is not None and dev is None else None
+            doc["device"] = str(dev.pk) if dev is not None else None
         out.append(doc)
+    return out
+
+
+def managers_geo(racks, ctx: dict | None) -> dict:
+    """The parts the horizontal managers of ``racks`` are, each once by its
+    id: its name, height and 3D model, with its channel (``run``) and
+    openings (``passes``) where the model has them (api.rack_pathways.
+    manager_pathway). Empty for a reader who may not view pluggables: the 3D
+    views draw plain plates then."""
+    from .model_3d import version_of
+
+    tenant_id = (ctx or {}).get("types")
+    out: dict = {}
+    if tenant_id is None:
+        return out
+    for r in racks:
+        rows = [*r.pathways.all(), *(r.rack_type.pathways.all() if r.rack_type_id else [])]
+        for row in rows:
+            a = row.accessory_type
+            # A row over a rack type's says no kind; the part's units do.
+            if (a is None or a.u_height is None or a.tenant_id != tenant_id
+                    or str(a.pk) in out):
+                continue
+            pw = a.pathway if isinstance(a.pathway, dict) else {}
+            out[str(a.pk)] = {
+                "name": a.name,
+                "u_height": a.u_height,
+                "model_url": (f"/api/accessory-types/{a.pk}/model/?v={version_of(a.model_3d)}"
+                              if a.model_3d else None),
+                "run": pw.get("run"),
+                "passes": pw.get("passes") or [],
+            }
     return out
 
 
@@ -290,21 +330,15 @@ def cords_geo(devices, user, tenant) -> list[dict]:
     view draws a patch cord by. A cable with more than one port at an end is
     left out. Whether it is drawn, and how, is the view's choice; nothing here
     is a route."""
-    from django.db.models import Q
-
     from .cable_scope import viewable_cable_ids
-    from .cable_types import min_bend, outer_diameter
-    from .models import Cable, CableTermination
+    from .models import CableTermination
 
     ids = {d.pk for d in devices}
     if not ids:
         return []
-    here = Q()
-    for f in CableTermination.POINT_FIELDS:
-        if f not in ("power_feed", "circuit_termination"):
-            here |= Q(**{f"{f}__device_id__in": ids})
     by_cable: dict = {}
-    for cable_id, end in CableTermination.objects.filter(here).values_list("cable_id", "end"):
+    for cable_id, end in CableTermination.objects.filter(_on_devices(ids)).values_list(
+            "cable_id", "end"):
         by_cable.setdefault(cable_id, set()).add(end)
     both = {c for c, ends in by_cable.items() if ends == {"A", "B"}}
     shown = viewable_cable_ids(user, tenant, both) if both else set()
@@ -313,18 +347,107 @@ def cords_geo(devices, user, tenant) -> list[dict]:
     terms = _cable_ends(shown)
     names = {str(i) for i in ids}
     out = []
-    for c in Cable.objects.filter(pk__in=shown).select_related("cable_type").order_by(
-            "numid", "pk"):
+    for c in _cables(shown):
         ends = terms.get(c.pk, [])
         if [e["end"] for e in ends] != ["A", "B"] or any(e["device"] not in names for e in ends):
             continue
-        out.append({
-            "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
-            "color": c.color or "", "type": c.type or "",
-            "outer_diameter_mm": outer_diameter(c), "min_bend_mm": min_bend(c),
-            "ends": ends,
-        })
+        out.append(_cord_doc(c, ends))
     return out
+
+
+def _on_devices(ids):
+    """The cable ends on a port of the devices ``ids``, as a ``Q``."""
+    from django.db.models import Q
+
+    from .models import CableTermination
+
+    here = Q()
+    for f in CableTermination.POINT_FIELDS:
+        if f not in ("power_feed", "circuit_termination"):
+            here |= Q(**{f"{f}__device_id__in": ids})
+    return here
+
+
+def _cables(ids):
+    from .models import Cable
+
+    return Cable.objects.filter(pk__in=ids).select_related("cable_type").order_by("numid", "pk")
+
+
+def _cord_doc(c, ends: list[dict]) -> dict:
+    """What a 3D view draws the cable ``c`` by, between ``ends``."""
+    from .cable_types import min_bend, outer_diameter
+
+    return {
+        "cable_id": str(c.pk), "numid": c.numid, "label": c.label or "",
+        "color": c.color or "", "type": c.type or "",
+        "outer_diameter_mm": outer_diameter(c), "min_bend_mm": min_bend(c),
+        "ends": ends,
+    }
+
+
+#: The connected racks a rack's 3D view asks for at first, and at most.
+CONNECTED_RACKS = 4
+CONNECTED_RACKS_MAX = 24
+
+
+def connected_geo(rack, devices, user, tenant, limit: int = CONNECTED_RACKS) -> dict:
+    """The racks with a cable to a port of ``devices`` (``rack``'s, already
+    narrowed to what ``user`` may view), the one with the most cables first:
+    ``total`` counts them, ``racks`` has the first ``limit`` with their cables
+    (as ``cords_geo``, each end with its ``rack``).
+
+    A cable counts when ``user`` may view it, and the device and the rack at
+    its other end. Nothing tells of the others: not a name, not a number."""
+    from auth_api import rbac
+
+    from .cable_scope import viewable_cable_ids
+    from .models import CableTermination, Device, Rack
+    from .natural import natural
+
+    here = {str(d.pk) for d in devices}
+    if not here:
+        return {"total": 0, "racks": []}
+    terms = _cable_ends(set(
+        CableTermination.objects.filter(_on_devices(here), cable__tenant=tenant).values_list(
+            "cable_id", flat=True)))
+    # {cable: (the ends in this rack, the ends across from them)}
+    links: dict = {}
+    for cable_id, ends in terms.items():
+        for side in ("A", "B"):
+            near = [e for e in ends if e["end"] == side and e["device"] in here]
+            far = [e for e in ends if e["end"] != side and e["device"] not in here]
+            if near and far:
+                links[cable_id] = (near, far)
+                break
+    shown = viewable_cable_ids(user, tenant, set(links))
+    beyond = {e["device"] for c in shown for e in links[c][1]}
+    if not beyond:
+        return {"total": 0, "racks": []}
+    rack_of = {str(pk): rack_id for pk, rack_id in rbac.restrict_queryset(
+        Device.objects.filter(tenant=tenant, pk__in=beyond, rack__isnull=False).exclude(
+            rack_id=rack.pk),
+        user, tenant, "device", "view").values_list("pk", "rack_id")}
+    names = dict(rbac.restrict_queryset(
+        Rack.objects.filter(tenant=tenant, pk__in=set(rack_of.values())),
+        user, tenant, "rack", "view").order_by(natural("name"), "pk").values_list("pk", "name"))
+    by_rack: dict = {pk: {} for pk in names}
+    for cable_id in shown:
+        near, far = links[cable_id]
+        for e in far:
+            at = rack_of.get(e["device"])
+            if at in by_rack:
+                by_rack[at].setdefault(cable_id, [
+                    {**n, "rack": str(rack.pk)} for n in near]).append({**e, "rack": str(at)})
+    # Stable: equal ones stay in the order of their names.
+    order = sorted(by_rack, key=lambda pk: -len(by_rack[pk]))
+    first = order[:limit]
+    cables = {c.pk: c for c in _cables({c for pk in first for c in by_rack[pk]})} if first else {}
+    return {"total": len(order), "racks": [{
+        "id": str(pk), "name": names[pk], "cable_count": len(by_rack[pk]),
+        "cables": [_cord_doc(c, sorted(by_rack[pk][c.pk], key=lambda e: e["end"]))
+                   for c in cables.values() if c.pk in by_rack[pk]],
+    } for pk in first]}
 
 
 def ways_geo(racks, user, tenant) -> dict:
@@ -441,6 +564,7 @@ def _mm(v):
 def placed_device_geo(d, img, viewable_types) -> dict:
     """A device standing on the floor: the racked shape (``device_geo``),
     the type's body size, and the 3D model the room draws for it."""
+    from .cameras import camera_of
     from .model_3d import effective
     from .model_ports import effective_model_ports
 
@@ -453,5 +577,7 @@ def placed_device_geo(d, img, viewable_types) -> dict:
         # The ports mapped onto that model: its bounds fit the model before
         # the file loads, so a cable ends at its port from the first frame.
         "model_ports": effective_model_ports(d),
+        # Its lenses and joints (api.cameras), null when it has none.
+        "camera": camera_of(d),
     })
     return geo

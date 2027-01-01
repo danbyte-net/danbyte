@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { createContext, useContext, useEffect, useRef } from "react"
 
 import {
   DropdownMenu,
@@ -13,6 +13,10 @@ export interface PointerMenuAt {
   x: number
   y: number
 }
+
+/** What a surface adds at the foot of every pointer menu opened on it: the
+ * 3D views put their own items there. */
+export const PointerMenuFooter = createContext<React.ReactNode>(null)
 
 /** Shortcut keys a pointer menu answers while open. */
 export type MenuKeys = Partial<Record<string, () => void>>
@@ -53,6 +57,7 @@ export function PointerMenu<T extends PointerMenuAt>({
   keys?: (menu: T) => MenuKeys
   children: (menu: T) => React.ReactNode
 }) {
+  const footer = useContext(PointerMenuFooter)
   const last = useRef<T | null>(menu)
   if (menu) last.current = menu
   const shown = menu ?? last.current
@@ -122,6 +127,7 @@ export function PointerMenu<T extends PointerMenuAt>({
         }}
       >
         {shown && children(shown)}
+        {footer}
       </DropdownMenuContent>
     </DropdownMenu>
   )

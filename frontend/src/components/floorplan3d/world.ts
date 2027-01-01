@@ -1,4 +1,5 @@
 import type {
+  CameraDoc,
   ImagePortMarker,
   ImagePorts,
   ModelBay,
@@ -23,6 +24,7 @@ import type { RackMountInfo } from "@/lib/rack-mount"
 import type { Mounting } from "../floorplan/mounting"
 import { raisedContains } from "../floorplan/raised-floor-shape"
 import type { SceneLook } from "./rack-kit-math"
+import type { ManagerPart } from "./rack-managers"
 import type { ScenePathway, SceneCord, SceneWay } from "./way-geometry"
 import {
   planAngleToRotY,
@@ -117,6 +119,9 @@ export interface SceneRack {
    * through it (api.scene_geo; absent in older cached payloads). */
   pathways?: ScenePathway[]
   ways?: SceneWay[]
+  /** Its horizontal managers' parts by id; a room's racks share the room's
+   * (rack-managers shareManagers). */
+  managers?: Record<string, ManagerPart>
   /** The cables between two of its ports (only a rack's own 3D view). */
   cords?: SceneCord[]
 }
@@ -182,6 +187,15 @@ export interface SceneTile {
   mount_tray?: string | null
   mount_side?: Mounting["mount_side"]
   mount_tilt?: number
+  /** The aim of its joints (camera-pose.ts); null is the model's rest. */
+  aim_pan?: number | null
+  aim_tilt?: number | null
+  aim_roll?: number | null
+  /** A view set by hand (hand-view.ts). */
+  fov_deg?: number | null
+  fov_distance?: number | null
+  fov_direction?: number | null
+  fov_ptz?: boolean
   /** Worked out by the server from the mounting; null on the floor. */
   height_above_floor_mm?: number | null
 }
@@ -227,6 +241,8 @@ export interface SceneFloorDevice extends SceneDevice {
   /** The ports mapped onto that model (lib/model-ports). Optional for
    * older cached payloads. */
   model_ports?: ModelPortsDoc | null
+  /** Its lenses and joints (api.cameras); null when it has none. */
+  camera?: CameraDoc | null
 }
 
 export interface SceneTray {
@@ -335,6 +351,8 @@ export interface ScenePayload {
     align_dy?: number
     align_rot?: number
   }
+  /** The parts its racks' horizontal cable managers are, each once. */
+  managers?: Record<string, ManagerPart>
   tiles: SceneTile[]
   trays: SceneTray[]
   /** Raised-floor rectangles; optional so older cached payloads stay valid. */
@@ -396,11 +414,12 @@ export const TRANSPARENT_ORDER = { ghost: 1, glass: 2 } as const
 export const mm = (v: number) => v / 1000
 
 /** One grid cell in metres. */
-export const cellM = (plan: ScenePayload["plan"]) => mm(plan.cell_mm)
+export const cellM = (plan: Pick<ScenePayload["plan"], "cell_mm">) =>
+  mm(plan.cell_mm)
 
 /** Grid cell coords (cells) → world metres. X east, Z south (grid y). */
 export function cellToWorld(
-  plan: ScenePayload["plan"],
+  plan: Pick<ScenePayload["plan"], "cell_mm">,
   x: number,
   y: number
 ): [number, number] {
@@ -420,7 +439,7 @@ export function cellToWorld(
  * Both turn about the tile's centre, as the canvas does.
  */
 export function tileWorldPose(
-  plan: ScenePayload["plan"],
+  plan: Pick<ScenePayload["plan"], "cell_mm">,
   tile: Pick<SceneTile, "x" | "y" | "w" | "h" | "orientation">
 ): {
   centre: [number, number]
@@ -496,7 +515,9 @@ export function underfloorMM(
 /** A tray's width and height between its side wires' middles (m). Its floor
  * lies half a usual section under its elevation at any height, so that joined
  * trays share one floor. */
-export function trayBoxM(tray: SceneTray): { w: number; h: number } {
+export function trayBoxM(
+  tray: Pick<SceneTray, "width_mm" | "side_height_mm" | "laid">
+): { w: number; h: number } {
   const own = (size: number | null | undefined, usual: number) =>
     size || tray.laid ? mm(size || usual * 1000) + TRAY_RAIL_T_M : usual
   return {
@@ -508,8 +529,8 @@ export function trayBoxM(tray: SceneTray): { w: number; h: number } {
 /** A tray's resolved elevation (m) from its level when not set explicitly.
  * Omit `areas` and underfloor derives the historical −300. */
 export function trayElevationM(
-  plan: ScenePayload["plan"],
-  tray: SceneTray,
+  plan: Pick<ScenePayload["plan"], "ceiling_mm">,
+  tray: Pick<SceneTray, "elevation_mm" | "level" | "points">,
   areas?: SceneRaisedFloor[]
 ): number {
   if (tray.elevation_mm != null) return mm(tray.elevation_mm)

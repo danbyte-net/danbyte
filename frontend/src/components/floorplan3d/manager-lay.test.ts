@@ -1,0 +1,350 @@
+import { describe, expect, it } from "vitest"
+
+import { along, inManager, inVertical, layManagers } from "./manager-lay"
+import type {
+  LayCable,
+  LayManager,
+  LayPort,
+  LayVertical,
+  LaidCable,
+  P3,
+} from "./manager-lay"
+
+/** CM-2U-FINGER as its model says, its bottom at `z`. */
+const finger = (key: string, z = 0): LayManager => ({
+  key,
+  x0: -217.5,
+  x1: 217.5,
+  y0: -50,
+  y1: 0,
+  z0: z + 2.75,
+  z1: z + 86.25,
+  rings: [],
+  slots: ([1, -1] as const).flatMap((side) =>
+    Array.from({ length: 15 }, (_, i) => ({
+      side,
+      x0: -194.6 + i * 27.8 - 5.75,
+      x1: -194.6 + i * 27.8 + 5.75,
+      y0: -63.8,
+      y1: -19.2,
+      z: z + (side > 0 ? 87 : 2),
+      wall: 1.5,
+    }))
+  ),
+})
+
+/** CM-1U-DRING, the same way. */
+const rings = (key: string, z = 0): LayManager => ({
+  key,
+  x0: -213,
+  x1: 213,
+  y0: -80.5,
+  y1: -15.5,
+  z0: z + 8.2,
+  z1: z + 36,
+  slots: ([1, -1] as const).flatMap((side) =>
+    [-150, -50, 50, 150].map((x) => ({
+      side,
+      x0: x - 46,
+      x1: x + 46,
+      y0: -80.5,
+      y1: -15.5,
+      z: z + (side > 0 ? 43 : 1.2),
+      wall: 0,
+    }))
+  ),
+  rings: [-200, -100, 0, 100, 200].map((x) => ({
+    x,
+    half: 4,
+    y0: -80.5,
+    y1: -15.4,
+    z0: z + 8.2,
+    z1: z + 36,
+    corner: 7.5,
+  })),
+})
+
+const way: LayVertical = {
+  key: "v",
+  x0: 302,
+  x1: 456,
+  y0: -58,
+  y1: 202,
+  z0: -1500,
+  z1: 400,
+  wall: 2,
+  open: "front",
+}
+
+const port = (x: number, z: number, y = -22): LayPort => ({
+  p: [x, y, z],
+  dir: [0, -1, 0],
+})
+/** Port `i` of 24 in a row. */
+const at = (i: number) => -205 + i * 17.8
+
+const cable = (
+  id: number,
+  a: LayPort,
+  b: LayPort | null,
+  via: Partial<LayCable["via"]>,
+  over: Partial<LayCable> = {}
+): LayCable => ({
+  id: `c${id}`,
+  numid: id,
+  r: 3.05,
+  bend: 25,
+  a,
+  b,
+  via: { a: null, up: null, b: null, ...via },
+  ...over,
+})
+
+function radius(a: P3, b: P3, c: P3): number {
+  const d = (p: P3, q: P3) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+  const [x, y, z] = [d(a, b), d(b, c), d(a, c)]
+  const s = (x + y + z) / 2
+  const area = Math.sqrt(Math.max(0, s * (s - x) * (s - y) * (s - z)))
+  return area < 1e-6 ? Infinity : (x * y * z) / (4 * area)
+}
+
+/** The rules every laid cable keeps, measured finer than they were laid by. */
+function check(
+  cables: LayCable[],
+  got: Map<string, LaidCable>,
+  managers: LayManager[],
+  verticals: LayVertical[] = []
+) {
+  const lines = cables.flatMap((c) => {
+    const l = got.get(c.id)
+    return l && !l.crowded
+      ? [{ c, pts: along(l.points, 1), raw: l.points }]
+      : []
+  })
+  for (const { c, pts, raw } of lines) {
+    expect(raw[0]).toEqual(c.a.p)
+    // A hair less than the laid line kept: it is checked at more places.
+    for (const p of pts) {
+      if (managers.some((m) => inManager(m, p, c.r - 0.1)))
+        throw new Error(`${c.id} in a manager at ${p.map(Math.round)}`)
+      if (verticals.some((v) => inVertical(v, p, c.r - 0.1)))
+        throw new Error(`${c.id} in the way at ${p.map(Math.round)}`)
+    }
+    for (let i = 2; i < raw.length; i++)
+      expect(radius(raw[i - 2], raw[i - 1], raw[i])).toBeGreaterThan(
+        c.bend * 0.99
+      )
+  }
+  for (let i = 0; i < lines.length; i++)
+    for (let j = i + 1; j < lines.length; j++) {
+      const need = lines[i].c.r + lines[j].c.r - 0.05
+      for (const p of lines[i].pts)
+        for (const q of lines[j].pts) {
+          if (Math.abs(p[0] - q[0]) > need) continue
+          const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])
+          if (d < need)
+            throw new Error(
+              `${lines[i].c.id} and ${lines[j].c.id} ${d.toFixed(1)} apart at ${p.map(Math.round)}`
+            )
+        }
+    }
+}
+const crowded = (got: Map<string, LaidCable>) =>
+  [...got.values()].filter((l) => l.crowded).length
+const inside = (got: Map<string, LaidCable>) =>
+  [...got.values()].filter((l) => !l.outside).length
+
+/** How far a line goes to the sides in all. */
+const sideways = (pts: P3[]) =>
+  pts.reduce((n, p, i) => n + (i ? Math.abs(p[0] - pts[i - 1][0]) : 0), 0)
+
+describe("layManagers", () => {
+  it("lays 24 cables from a panel above to a switch below", () => {
+    const m = finger("m")
+    // Every third goes far, the others to about the same place.
+    const cables = Array.from({ length: 24 }, (_, i) =>
+      cable(i, port(at(i), 115), port(at(i % 3 ? i : 21 - i), -40), { a: "m" })
+    )
+    const got = layManagers({ managers: [m], verticals: [], cables })
+    expect(crowded(got)).toBeLessThanOrEqual(1)
+    expect(got.size).toBe(24)
+    expect(inside(got)).toBeGreaterThanOrEqual(12)
+    check(cables, got, [m])
+  })
+
+  it("lays a switch's cables out at the end, down and in again below", () => {
+    const [m, n] = [finger("m"), finger("n", -178)]
+    const cables = Array.from({ length: 24 }, (_, i) =>
+      cable(i, port(at(i), 115), port(at(i), -210), {
+        a: "m",
+        up: "v",
+        b: "n",
+      })
+    )
+    const got = layManagers({ managers: [m, n], verticals: [way], cables })
+    expect(crowded(got)).toBeLessThanOrEqual(4)
+    expect(got.size).toBe(24)
+    expect(inside(got)).toBeGreaterThanOrEqual(14)
+    check(cables, got, [m, n], [way])
+  })
+
+  describe("patch cables in the same order at both ends", () => {
+    /** CM-1U-HOOK: four hooks, wide open between them. */
+    const hooks: LayManager = {
+      ...rings("h"),
+      x0: -216,
+      x1: 216,
+      y0: -54.1,
+      y1: -1.5,
+      z0: 2.4,
+      z1: 42,
+      slots: ([1, -1] as const).flatMap((side) =>
+        [-119, 0, 119].map((x) => ({
+          side,
+          x0: x - 53,
+          x1: x + 53,
+          y0: -54.1,
+          y1: -1.5,
+          z: side > 0 ? 43 : 1.4,
+          wall: 0,
+        }))
+      ),
+      rings: [-178, -59.3, 59.3, 178].map((x) => ({
+        x,
+        half: 6.5,
+        y0: -54.1,
+        y1: -1.5,
+        z0: 2.4,
+        z1: 42,
+        corner: 0,
+      })),
+    }
+    // A panel's odd ports over a switch whose ports stand closer together.
+    const top = [-199, -167, -135, -93, -61, -29, 13, 45, 77, 119, 151, 183]
+    const low = [-28, -13, 1, 15, 29, 43, 63, 77, 91, 105, 119, 133]
+    /** The most a cable may go back to reach a slot; how high it all is. */
+    const kinds: [string, LayManager, number, number, number][] = [
+      ["fingers", finger("m"), 14, 110, -64],
+      ["D-rings", rings("m"), 1, 65, -64],
+      ["hooks", { ...hooks, key: "m" }, 1, 66, -62],
+    ]
+    it.each(kinds)("run calm through %s", (_, m, back, up, down) => {
+      const cables = top.map((x, i) =>
+        cable(i, port(x, up, -29), port(low[i], down, -27), { a: "m" })
+      )
+      const got = layManagers({ managers: [m], verticals: [], cables })
+      expect(got.size).toBe(12)
+      expect(crowded(got)).toBe(0)
+      expect(inside(got)).toBeGreaterThanOrEqual(6)
+      check(cables, got, [m])
+      const lines = cables.map((c) => along(got.get(c.id)!.points, 1))
+      cables.forEach((c, i) => {
+        const [a, b] = [c.a.p[0], c.b!.p[0]]
+        for (const [x] of lines[i]) {
+          expect(x).toBeGreaterThan(Math.min(a, b) - back)
+          expect(x).toBeLessThan(Math.max(a, b) + back)
+        }
+        expect(sideways(lines[i])).toBeLessThan(Math.abs(a - b) + 2 * back)
+      })
+      // No two change places, seen from the front: at every height the one
+      // to the right reaches at least as far right, and starts no sooner.
+      const reach = (pts: P3[], z: number) => {
+        const xs = pts.filter((p) => Math.abs(p[2] - z) < 1.5).map((p) => p[0])
+        return xs.length ? [Math.min(...xs), Math.max(...xs)] : null
+      }
+      for (let z = down; z < up; z += 3)
+        for (let i = 0; i < 12; i++)
+          for (let j = i + 1; j < 12; j++) {
+            const [p, q] = [reach(lines[i], z), reach(lines[j], z)]
+            if (!p || !q) continue
+            expect(p[0]).toBeLessThan(q[0] + 6)
+            expect(p[1]).toBeLessThan(q[1] + 6)
+          }
+    })
+  })
+
+  it("goes from ring to ring", () => {
+    const m = rings("m")
+    const cables = Array.from({ length: 24 }, (_, i) =>
+      cable(i, port(at(i), 72), port(at((i * 7) % 24), -28), { a: "m" })
+    )
+    const got = layManagers({ managers: [m], verticals: [], cables })
+    expect(crowded(got)).toBeLessThanOrEqual(0)
+    expect(got.size).toBe(24)
+    expect(inside(got)).toBeGreaterThanOrEqual(20)
+    check(cables, got, [m])
+  })
+
+  it("keeps every cable off metal and the others when the channel is full", () => {
+    const [m, n] = [finger("m"), finger("n", -178)]
+    const cables = [0, 1].flatMap((row) =>
+      Array.from({ length: 24 }, (_, i) =>
+        cable(
+          row * 24 + i,
+          port(at(i), 125 + row * 14),
+          port(at(i), -215 - row * 14),
+          { a: "m", up: "v", b: "n" }
+        )
+      )
+    )
+    const got = layManagers({ managers: [m, n], verticals: [way], cables })
+    expect(got.size).toBe(48)
+    check(cables, got, [m, n], [way])
+  }, 60_000)
+
+  describe("through a brush", () => {
+    const m: LayManager = {
+      ...finger("m"),
+      slots: [],
+      y0: 19,
+      y1: 74.5,
+      brush: { x0: -191.5, x1: 191.5, z0: 8, z1: 30.6, deep: 16.5 },
+    }
+    const rear = (x: number, z = -62): LayPort => ({
+      p: [x, 740, z],
+      dir: [0, 1, 0],
+    })
+    // Rear ports of a device on the rear are mirrored seen from the front.
+    const far = (i: number) => -130 + i * 14
+    const pairings: [string, (i: number) => number][] = [
+      ["in the same order", (i) => i],
+      ["all crossing", (i) => 11 - i],
+      ["mixed", (i) => (i * 5) % 12],
+    ]
+    it.each(pairings)("goes in at its own place, %s", (_, to) => {
+      const cables = Array.from({ length: 12 }, (_unused, i) =>
+        cable(i, port(at(i * 2), 66), rear(far(to(i))), { through: "m" })
+      )
+      const got = layManagers({ managers: [m], verticals: [], cables })
+      expect(got.size).toBe(12)
+      expect(crowded(got)).toBe(0)
+      check(cables, got, [m])
+      for (const c of cables) {
+        const pts = along(got.get(c.id)!.points, 1)
+        const [a, b] = [c.a.p[0], c.b!.p[0]]
+        for (const [x, y, z] of pts) {
+          if (y < 16) {
+            // No sideways travel before the plate, and no loop below the
+            // opening. The first port sits beside it.
+            expect(Math.abs(x - a)).toBeLessThan(Math.abs(a) > 188 ? 18 : 0.1)
+            expect(z - c.r).toBeGreaterThan(8)
+          }
+          expect(x).toBeGreaterThan(Math.min(a, b) - 0.1)
+          expect(x).toBeLessThan(Math.max(a, b) + 0.1)
+        }
+        expect(sideways(pts)).toBeLessThan(Math.abs(a - b) + 1)
+      }
+    })
+  })
+
+  it("lays the same cables the same way whatever order they come in", () => {
+    const m = finger("m")
+    const cables = Array.from({ length: 12 }, (_, i) =>
+      cable(i, port(at(i * 2), 115), port(at(23 - i), -40), { a: "m" })
+    )
+    const run = (list: LayCable[]) =>
+      layManagers({ managers: [m], verticals: [], cables: list })
+    const [p, q] = [run(cables), run([...cables].reverse())]
+    for (const c of cables) expect(q.get(c.id)).toEqual(p.get(c.id))
+  })
+})

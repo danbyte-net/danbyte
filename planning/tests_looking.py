@@ -181,11 +181,19 @@ def let_go():
         transaction.set_rollback(True)
 
 
+#: Rows inside another record, by keys only they have. They get an id of
+#: their own each time they are written.
+_NEW_ID_EACH_TIME = (
+    {"id", "application", "position"},  # a member of a group
+    {"id", "part_number", "length_unit", "color_name"},  # "Sold in" on a cable type
+    {"id", "part_number", "cable_type", "recent"},  # and found by its search
+)
+
+
 def settled(value):
     """Lists that come in no order of their own, in one."""
     if isinstance(value, dict):
-        if {"id", "application", "position"} <= value.keys():
-            # A member of a group gets an id of its own each time it is written.
+        if any(row <= value.keys() for row in _NEW_ID_EACH_TIME):
             value = {**value, "id": None}
         return {k: settled(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

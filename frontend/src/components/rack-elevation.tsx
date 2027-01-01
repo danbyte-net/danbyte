@@ -58,11 +58,13 @@ import { usePathwayRights } from "@/components/rack-pathways-pane"
 import {
   EntryMarks,
   HorizontalPathways,
+  ManagerPlates,
   PathwayStrip,
   usePathwayFills,
   useRackPathways,
 } from "@/components/rack-pathway-layer"
 import type { PathwayLayer } from "@/components/rack-pathway-layer"
+import { AddManagerDialog } from "@/components/rack-pathways-pane"
 import { onFace } from "@/lib/rack-pathways"
 
 // Every mode draws mm-true rows so switching modes never resizes the rack:
@@ -110,6 +112,7 @@ export function RackElevation({
   show = "all",
   prefetched = false,
   pathways,
+  manager,
 }: {
   rack: Rack
   /** Controlled face - hides the internal Front/Rear toggle. */
@@ -143,11 +146,15 @@ export function RackElevation({
    * pathways drawn beside, over, above and below the units, to open, add
    * and drag. Left out, nothing of them draws. */
   pathways?: PathwayLayer
+  /** The rack page with that layer off: a press on a horizontal cable
+   * manager opens it. */
+  manager?: { selected: string | null; onOpen: (key: string) => void }
 }) {
   const [faceState, setFace] = useState<RackFace>("front")
   const [modeState, setMode] = useState<RackDisplayMode>("names")
   const [labelsState, setLabels] = useState(true)
   const [assignUnit, setAssignUnit] = useState<number | null>(null)
+  const [managerUnit, setManagerUnit] = useState<number | null>(null)
   const [assignSide, setAssignSide] = useState<
     "side_left" | "side_right" | null
   >(null)
@@ -178,14 +185,22 @@ export function RackElevation({
   })
   // The Pathways layer: the rack's pathways, as its Pathways tab has them.
   const layer = picker ? undefined : pathways
-  const pathwaysQ = useRackPathways(rack.id, !!layer)
-  const pathwayItems = layer ? (pathwaysQ.data?.items ?? []) : []
+  // Its horizontal managers draw without it too, as the gear they are. Not
+  // on the elevations wall: that would ask once per rack.
+  const pathwaysQ = useRackPathways(
+    rack.id,
+    !!layer || (!prefetched && canDo("rackpathway", "view"))
+  )
+  const pathwayItems = pathwaysQ.data?.items ?? []
   const fills = usePathwayFills(rack.id, !!layer)
   const pathwayRights = usePathwayRights("rack")
   const gridRef = useRef<HTMLDivElement>(null)
   const face = controlledFace ?? faceState
   const mode = controlledMode ?? modeState
   const labels = controlledLabels ?? labelsState
+  // With the Pathways layer on, a press on the unit adds one.
+  const canAddManager =
+    !picker && !layer && !!pathwaysQ.data && pathwayRights.canAdd
 
   const q = useQuery({
     queryKey: ["rack-devices", rack.id],
@@ -515,7 +530,7 @@ export function RackElevation({
                     <span className="w-6 shrink-0 text-right font-mono text-[10px] text-muted-foreground tabular-nums">
                       {unit}
                     </span>
-                    {(canAddDevice || canMoveDevice) && (
+                    {(canAddDevice || canMoveDevice || canAddManager) && (
                       <span
                         className="ml-auto hidden items-center gap-1.5 group-hover/unit:flex"
                         // Its links are the devices'; the band's own press
@@ -540,11 +555,45 @@ export function RackElevation({
                             Assign
                           </button>
                         )}
+                        {canAddManager && (
+                          <button
+                            type="button"
+                            onClick={() => setManagerUnit(unit)}
+                            className="link rounded px-1 text-[10px] font-medium"
+                          >
+                            Cable manager
+                          </button>
+                        )}
                       </span>
                     )}
                   </UnitBand>
                 ))}
 
+                {!layer && (
+                  <ManagerPlates
+                    face={face}
+                    items={
+                      show === "all"
+                        ? pathwayItems
+                        : pathwayItems.filter(
+                            (p) => (p.face === "rear") === (show === "rear")
+                          )
+                    }
+                    units={units}
+                    descUnits={rack.desc_units}
+                    pictures={mode !== "names"}
+                    text={labels}
+                    inert={!!picker}
+                    rowHeight={rowHeight}
+                    first={rack.starting_unit}
+                    last={rack.starting_unit + rack.u_height - 1}
+                    taken={takenUnits}
+                    rackId={rack.id}
+                    gridRef={gridRef}
+                    selected={manager?.selected}
+                    onOpen={manager?.onOpen}
+                  />
+                )}
                 {/* Device blocks spanning their u_height. */}
                 {visible.map(({ d, view }) => {
                   // When desc_units is false (highest at top), a device occupying
@@ -732,6 +781,15 @@ export function RackElevation({
         side={assignSide}
         onOpenChange={(o) => !o && setAssignSide(null)}
       />
+      {canAddManager && (
+        <AddManagerDialog
+          rackId={rack.id}
+          face={face}
+          unit={managerUnit}
+          defaultFill={pathwaysQ.data?.fill_limit_pct ?? 40}
+          onClose={() => setManagerUnit(null)}
+        />
+      )}
       <AssignDeviceDialog
         rack={rack}
         unit={assignUnit}

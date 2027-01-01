@@ -1,3 +1,5 @@
+import { useMemo } from "react"
+
 import type {
   DeviceRole,
   FloorPlan,
@@ -24,7 +26,19 @@ import type { PlanViewPrefs } from "./use-plan-view-prefs"
 import type { ShapeEdits } from "./use-shape-edits"
 import type { StructureEdits } from "./use-structure-edits"
 import type { TileEdits } from "./use-tile-edits"
+import type { CameraView } from "./camera-view"
+import { planHandAim } from "./hand-view"
+import { lensBearing } from "./lens-view"
+import { planRoom } from "./scene-draft"
 import { isTemp } from "./use-tile-edits"
+
+/** The way a tile's lens looks (plan degrees), undefined without one. */
+function bearingOf(views: readonly CameraView[], id: string) {
+  const lens = views.find((v) => v.id === id && v.cone)?.cone?.lens
+  if (!lens) return undefined
+  const deg = Math.round((lensBearing(lens) * 180) / Math.PI + 90)
+  return ((deg % 360) + 360) % 360
+}
 
 /** The editor's right panel for what is selected in the mode in hand: a
  * tile, an area or a label (Layout), a tray (Cables), a wall or a raised
@@ -45,7 +59,10 @@ export function PlanInspector({
   onSelectWalls,
   onShowTrayCables,
   coverage = null,
+  views,
 }: {
+  /** What the plan's cameras see. */
+  views: readonly CameraView[]
   /** The selected area's camera coverage (0-1), or null. */
   coverage?: number | null
   /** A tray's Show cables: its cables in the chooser at a client point. */
@@ -94,6 +111,16 @@ export function PlanInspector({
 
   const selected = tiles.find((t) => t.id === selectedId) ?? null
   const selectedTray = trays.find((t) => t.id === selectedTrayId) ?? null
+
+  const handAim = useMemo(
+    () =>
+      selected &&
+      planHandAim(selected, walls, {
+        cellMm: plan.cell_mm,
+        room: planRoom(plan.ceiling_mm, trays, areas),
+      }),
+    [selected, walls, trays, areas, plan.cell_mm, plan.ceiling_mm]
+  )
 
   const shape = shapes.find((s) => s.id === selectedShapeId) ?? null
   if (mode === "layout" && shape) {
@@ -162,6 +189,9 @@ export function PlanInspector({
             areas,
           }}
           onMounting={edits.setMounting}
+          bearing={bearingOf(views, selected.id)}
+          handAim={handAim}
+          gesture={{ start: ed.draft.beginGesture, end: ed.draft.endGesture }}
           onRotate={() => rotateTile(selected)}
           onSetFacing={(o) => setTileFacing(selected, o)}
           free={plan.layout_mode === "free"}

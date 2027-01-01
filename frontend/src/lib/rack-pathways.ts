@@ -4,6 +4,7 @@
 // rack type's rows, then the rack's. Editing an inherited pathway writes an
 // overlay row (`key` set) carrying only what changed.
 
+import type { RackOccupant } from "@/lib/rack-placement"
 import type {
   RackPathwayFields,
   RackPathwayKind,
@@ -60,7 +61,8 @@ export function whereText(
   }
   const side = p.side ? p.side[0].toUpperCase() + p.side.slice(1) : ""
   const face = p.face ? FACE_LABEL[p.face] : ""
-  return [side, face].filter(Boolean).join(" ")
+  const where = [side, face].filter(Boolean).join(" ")
+  return where && where[0].toUpperCase() + where.slice(1)
 }
 
 /** The units a pathway spans: `U1-U42`, `U12` for one. */
@@ -284,6 +286,34 @@ export function addPreset(
     u_from: String(run.lo),
     u_to: String(run.hi),
   }
+}
+
+/** The horizontal managers as what else takes units in the rack, for the
+ * form's rack (rack-placement). One that is a device counts as that, and the
+ * one being edited (`except`) not at all. */
+export function managerOccupants(
+  items: readonly ResolvedPathway[],
+  except?: string
+): RackOccupant[] {
+  return items
+    .filter(
+      (p) =>
+        p.kind === "horizontal" &&
+        !p.hidden &&
+        !p.device &&
+        p.u_from != null &&
+        p.key !== except
+    )
+    .map((p) => ({
+      id: p.key,
+      name: p.label,
+      position: span(p).lo,
+      u_height: span(p).hi - span(p).lo + 1,
+      face: p.face === "front" || p.face === "rear" ? p.face : "",
+      rack_width: "full",
+      rack_side: "",
+      device_type: { is_full_depth: p.face === "full" },
+    }))
 }
 
 /** The units a drag of one end of a vertical pathway leaves it: from the

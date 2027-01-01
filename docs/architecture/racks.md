@@ -58,6 +58,15 @@ means the type's.
 - Blanking panels are only drawn. They aren't devices, so they can't change a figure. Two free units together get one panel of two units when the pack has one.
 - A kit is assembled from named parts to each rack's own size. Frames and doors keep the thickness of their parts and only the space between grows.
 
+### Connected racks {#connected-racks}
+
+`GET /api/racks/{id}/connected/` (`scene_geo.connected_geo`) returns the racks with a cable straight to this one, the most cables first. A cable counts only when the reader may view the cable, the devices at both ends and the other rack. Hidden ones aren't counted, so no figure gives them away. `limit` is 4 by default and at most 24, and the number of queries doesn't grow with the racks.
+
+- Each rack's geometry is its own `scene/`, asked for only while the switch is on.
+- `connected-racks.ts` places the row and the bundles. It has no drawing code. A rack added later moves none of the others.
+- A cable starts where its way leaves the rack, or at the port when it has none. Ways that leave both racks through the floor run below it.
+- A connected rack is drawn plain until the camera is within 5 m or it is selected.
+
 ## Pathways {#pathways}
 
 `rack_pathways.py`. The list is worked out each time from the kit or frame, then the type, then the rack. A row in the database exists only for what somebody changed, or what something points at. A new version of a kit then reaches every rack that
@@ -68,6 +77,14 @@ didn't change that part.
 - A cabinet's kit has its front managers and rear corner channels from the start. Other frames have one for each side: rear, else full depth, else front. The rest are additions, and are hidden.
 - The fill limit is 40 % of the cross-section, as in TIA-569.
 - A kit's manager stands as far from the nearest side, front or rear as in the kit's own rack. It then looks right in a wider or deeper rack.
+
+### Horizontal cable managers in 3D {#horizontal-managers}
+
+- The `scene/` answers of a rack and of a floor plan have `managers`: each accessory type once, with its model, its channel (`run`) and its openings (`passes`). It is empty for a reader who may not view accessory types, and the managers are then plates. A pathway names its accessory type in `part`, or the device it is in `device`, which is then drawn as a device only.
+- The channel and openings are read at import (`manager_pathway`) and kept on the accessory type. A pack that was imported before has to be imported again. They are in mm on the part: right of its middle seen from its front, behind the front of its ears, above its bottom.
+- The front of the ears stands 2 mm before the rail, as for a device. The place of the pathway is then the channel of the model. A size that somebody typed counts instead, and the channel then starts at the rail.
+- The models share the devices' loading, triangle budget and instances (`rack-managers-3d.tsx`, `useSlotModels`). They have no far copy, so a manager that isn't near is a plate.
+- The elevations of a whole site don't draw them, because that would take one request for each rack.
 
 ## Ways of cables {#cable-ways}
 
@@ -138,6 +155,23 @@ Two panels of 24 patched to the switch between them, the ports in a mixed order.
 | 48 | 8 ms | 20 ms | 2 ms | 54,000 | 39 | 0 |
 | 114 | 17 ms | 52 ms | 3 ms | 128,000 | 84 | 0 |
 | 500 | 76 ms | 249 ms | 24 ms | 560,000 | 399 | 0 |
+
+### Cables in managers {#cables-in-managers}
+
+With **Cable shape → Natural**, the stored ways through horizontal managers are laid through the openings (`passes`) and the channel (`run`) of the manager's part. `way-lay.ts` turns a rack into millimetres seen from one face, and `manager-lay.ts` lays the cables. Only the drawing changes. The stored way, its length and the fill stay as they are.
+
+- A cable keeps one depth (column) from opening to opening and one height (layer) along the channel. So only cables in the same column can meet.
+- Cables are laid one after another. A place is taken when the whole line keeps the bend radius, has 0.35 mm to the metal of the manager and of the vertical manager, and 0.25 mm to every cable already laid. If not, the next layer, column or opening is tried.
+- The cables that come from furthest away are first and lie deepest, so they leave first. In one opening the first lies behind the next ones.
+- Between two ports at one manager a cable is nearly straight when they are close to above each other, and otherwise one drop, one run and one drop. It never goes back the way it came, except up to a bend radius to reach a finger opening. It takes a finger opening at most 20 mm to the side of its port.
+- Two cables with their ports in the same order at both ends don't change places, seen from the front. A cable that would have to passes in front of the manager instead, in the same shapes. Only when that is full too may they cross.
+- The bend radius is the smallest bend of the cable or its type. Without one it is 4.1 times the diameter, at most 25 mm for copper, 30 for fibre and 35 for a DAC.
+- D-rings and hooks hold no cable to one place between them. There a cable turns down right at its port, and the runs lie as one bundle in the rings.
+- Without a free place in the channel, a cable passes in front of the manager. One for a vertical manager stays on its way there, and from a port at the side it goes straight across. Without a free place there either, it is drawn all the same and may touch other cables, but no metal. That happens when a full 24-port panel uses a 1U manager with a door close in front of it.
+- A brush takes the ways between a port on the front and one on the rear. The cable drops from its port and goes in at its own place, never below the opening. It moves sideways only behind the plate: in one long line when no cable of the brush has to cross it, and otherwise at one of two heights, by direction, and then lower to its rear port. So cables that cross pass over each other.
+- Managers without openings in their model, and ways with other hops, keep the squared run.
+- It runs in a web worker (`lay-worker.ts`, `laid-ways.ts`). Until it answers, these cables are not drawn. 32 cables take about 4 s and 144 cables in a full cabinet about 7 s. The last 12 results are kept while the page is open.
+- Known to the solver are managers, vertical managers and the plugs of the cables it lays. Loops, cables without a horizontal manager and the rest of the gear are not.
 
 ## Cabinets {#cabinets}
 

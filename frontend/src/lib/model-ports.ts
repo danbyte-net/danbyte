@@ -1,5 +1,5 @@
 import type { ImagePortMarker } from "@/lib/api"
-import { liveHex, portHex } from "@/lib/faceplate-colors"
+import { PORT_NEUTRAL, liveHex, portHex } from "@/lib/faceplate-colors"
 import { naturalCompare } from "@/lib/natural-sort"
 
 /**
@@ -324,6 +324,18 @@ export function modelPortHex(
     speed: fp.speed,
     type: fp.type,
   })
+}
+
+/** A port's colour while **Ports** outlines them all: a free one has the
+ * colour it would have in use, as grey is lost on a faceplate. It stays
+ * hollow, where one in use is filled. */
+export function outlinedPortHex(
+  ...[fp, observed]: Parameters<typeof modelPortHex>
+): string {
+  const hex = modelPortHex(fp, observed)
+  return fp && hex === PORT_NEUTRAL.free
+    ? portHex({ enabled: true, cable: true, speed: fp.speed, type: fp.type })
+    : hex
 }
 
 // ─── Undo / redo ─────────────────────────────────────────────────────────────

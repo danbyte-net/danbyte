@@ -119,6 +119,18 @@ export function atRest<T>(root: THREE.Object3D, fn: () => T): T {
   }
 }
 
+/** `fn` changes the closed model itself (a joint is turned): its parts are
+ * measured again after, and stand as open as they did. */
+export function whileClosed(root: THREE.Object3D, fn: () => void) {
+  const rig = rigs.get(root)
+  if (!rig) return fn()
+  const pose = rig.pose
+  rig.apply(CLOSED)
+  fn()
+  rig.measure()
+  rig.apply(pose)
+}
+
 const _m = new THREE.Matrix4()
 const _t = new THREE.Matrix4()
 
@@ -131,6 +143,13 @@ export class PartRig {
 
   constructor(readonly root: THREE.Object3D) {
     this.mixer = new THREE.AnimationMixer(root)
+    this.measure()
+  }
+
+  /** Reads where the parts and their axes are, with the model closed. */
+  measure() {
+    const { root } = this
+    this.parts.clear()
     root.updateMatrixWorld(true)
     const inv = new THREE.Matrix4().copy(root.matrixWorld).invert()
     for (const node of chassisNodes(root)) {
@@ -294,9 +313,12 @@ function drawnBox(o: THREE.Object3D, frame: THREE.Matrix4): THREE.Box3 {
 export function viewShot(
   scene: THREE.Object3D,
   frame: THREE.Matrix4,
-  view: ModelView
+  view: ModelView,
+  /** Done to the copy first: a camera's joints (joints.ts). */
+  turn?: (root: THREE.Object3D) => void
 ): { shot: ViewShot; bounds: THREE.Box3 } {
   const root = scene.clone(true)
+  turn?.(root)
   const rig = new PartRig(root)
   rig.apply(openPose(view))
   root.updateMatrixWorld(true)

@@ -26,6 +26,7 @@ The **Pathways** tab of a rack lists the places for cables. You don't have to ad
 | **Manual** | It was added on this rack |
 
 - **Add** makes a new one. On the rack type's **Pathways** tab, it is for all racks of the type.
+- For a **Horizontal** one, the rack is drawn beside the form. Click a free unit to put it there, or drag it to another one.
 - **Edit** changes it for this rack. What you don't change goes on following the kit or type. **Reset** takes back your changes.
 - **Hide** says that this rack doesn't have it.
 
@@ -34,6 +35,14 @@ The fill limit is the part of the space that cables may use. It is 40 % until yo
 You need *change* on rack pathways at the rack's site. On a rack type you also need *change* on rack types, and you can't be limited to some sites.
 
 ### On the drawing {#pathways-elevation}
+
+Point at an empty unit on the rack's [elevation](elevation.md) and choose **Cable manager** to add one there.
+
+Click a horizontal cable manager there to change it. The panel also shows its model, how full it is and the cables through it. Drag it to move it to another unit. In 3D, click it and choose **Edit**.
+
+Every pathway has its own page: pictures of the model, how full it is, the cables through it, and its journal and change log. Click its name on the **Pathways** tab or in 3D, or **Open page** in the panel.
+
+A cable manager without a name is called after its model and its unit, like *CM-2U-FINGER U35*.
 
 Turn on **Display → Pathways** on the rack's [elevation](elevation.md). Press a pathway to change it, drag its end to other units, or press an empty place to add one.
 
@@ -79,12 +88,13 @@ With a stored route, the cable's length is counted from port to port: along the 
 
 In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid and a proposed one is see-through. Only stored ones count for how full a manager is.
 
-- **Cable manager fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, that of its [cable type](../cable-types.md) is used, or else the usual one for its medium.
+- **Display → Cable manager fill** colors each manager: green, amber from 70 % and red over its limit. For a cable without a diameter, that of its [cable type](../cable-types.md) is used, or else the usual one for its medium.
+- Click a horizontal cable manager to see how full it is and which cables run through it.
 - Click a cable to follow it. It stays visible behind other equipment, its ends are marked **A** and **B**, and patch panels on the way have numbers. **Fit** shows all of it, and ++esc++ lets it go.
 
 ### Cable shape {#cable-shape}
 
-**Cable shape** in the 3D toolbar chooses how short patch cables are drawn. In the 3D room of a floor plan it is **Display → Cables → Shape**. Your browser keeps the choice, one for both.
+**Display → Cable shape** in the 3D view chooses how short patch cables are drawn. In the 3D room of a floor plan it is **Display → Cables → Shape**. Your browser keeps the choice, one for both.
 
 | Choice | |
 |---|---|
@@ -92,8 +102,11 @@ In the rack's [3D view](elevation.md#the-rack-in-3d), a stored route is solid an
 | **Straight** | Only cables with a route are drawn |
 
 - A hanging cable is only a picture. It is never stored as a route or a length. A cable with a stored route keeps that route.
+- A cable with a route through a horizontal cable manager lies in it: from the port into the nearest free opening, along the channel beside the others, and out at the end or through another opening. This needs a manager with an accessory type whose [model](../model-packs/format.md#rack-accessories) says where its openings are.
+- A cable that finds no room in the manager passes in front of it. Click the manager to see how full it is.
+- A route from the front to the rear through a brush panel goes through the brush.
 - Cables of one bundle hang side by side in the order of their ports and make way for each other. In a rack with many cables you may see them move apart once, just after they appear.
 - Rest the pointer on a device, or click it, and the cables in front of it turn see-through. Then you can click its ports.
-- Select a port to see its cable from end to end. With **Pluggables → Ghost** all cables stay see-through, so that you can read the ports. The selected port's cable is then a little stronger.
+- Select a port to see its cable from end to end. With **Ports** on, or **Display → Pluggables → Ghost**, all cables stay see-through, so that you can read the ports. The selected port's cable is then a little stronger.
 - The [3D room of a floor plan](../../features/floor-plans/3d.md#cables-in-3d) uses the same choice for the racks near you. Racks further away keep the straight cables.
 - **Natural** needs the 3D quality **Medium** or **High**. Power cables and cables on the rear are not drawn this way yet.

@@ -809,6 +809,13 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
         help_text="Rack ears and where they fit: the faceplate's distance in "
         "front of the ear plane per position, in mm.",
     )
+    # A camera's lenses (api.cameras): {lenses: [{name, fov_h, fov_v}]}.
+    # Null: not a camera, or not recorded.
+    camera = models.JSONField(
+        null=True, blank=True, default=None,
+        help_text="A camera's lenses and their field of view across and "
+        "up/down, in degrees.",
+    )
     description = models.TextField(blank=True)
     owning_site = models.ForeignKey(
         "Site", on_delete=models.SET_NULL, null=True, blank=True,
@@ -7322,6 +7329,9 @@ class AccessoryType(TimestampedModel):
         upload_to=device_model_path, blank=True, null=True, max_length=255,
         help_text="The part's 3D model (binary glTF, .glb).",
     )
+    # A rack part's faces, drawn in the rack elevation (``model3d.renders``).
+    front_image = models.ImageField(upload_to="device-type-images/", blank=True, null=True)
+    rear_image = models.ImageField(upload_to="device-type-images/", blank=True, null=True)
     # The pack that brought it: {name, version}.
     pack_import = models.JSONField(null=True, blank=True, default=None, editable=False)
     # The fields changed by hand since (``fits``, ``parts``, ``standard``,
@@ -12463,6 +12473,19 @@ class FloorPlanTile(TimestampedModel):
         default=0, db_default=0, validators=[MaxValueValidator(90)],
         help_text="Degrees the whole device is turned down at its mounting. "
                   "0: as mounted.",
+    )
+    # The joints of a camera's 3D model (api.cameras).
+    aim_pan = models.FloatField(
+        null=True, blank=True,
+        help_text="Degrees a camera is turned in its housing. Blank: as the model rests.",
+    )
+    aim_tilt = models.FloatField(
+        null=True, blank=True,
+        help_text="Degrees a camera is tilted in its housing. Blank: as the model rests.",
+    )
+    aim_roll = models.FloatField(
+        null=True, blank=True,
+        help_text="Degrees a camera's picture is rotated. Blank: as the model rests.",
     )
 
     class Meta:

@@ -34,6 +34,23 @@ export interface StageView {
   preset: ViewPreset
   n: number
   shot?: ViewShot | null
+  /** It hangs: no floor under it for a shadow. */
+  hangs?: boolean
+  /** Looked at from below. */
+  below?: boolean
+  /** What a face view keeps in sight, when it is more than the model at
+   * rest: a camera that is turned. */
+  fill?: THREE.Box3 | null
+}
+
+/** The size, about the middle of a model of `size`, that has all of `box`. */
+export function sizeAround(size: V3, box: THREE.Box3): V3 {
+  const mid = [0, size[1] / 2, 0]
+  const lo = box.min.toArray()
+  const hi = box.max.toArray()
+  return size.map((s, i) =>
+    Math.max(s, 2 * (hi[i] - mid[i]), 2 * (mid[i] - lo[i]))
+  ) as V3
 }
 
 const FOV = 35
@@ -44,12 +61,15 @@ export const isFaceView = (p: ViewPreset): p is "front" | "rear" | "top" =>
 
 /** Where the perspective camera stands for the three-quarter view, around a
  * model of upright size `size` standing on the origin, front on −Z. */
-export function presetCamera(size: V3): { position: V3; target: V3 } {
+export function presetCamera(
+  size: V3,
+  below = false
+): { position: V3; target: V3 } {
   const cy = size[1] / 2
   const radius = Math.max(Math.hypot(size[0], size[1], size[2]) / 2, 1e-3)
   const d = radius * 2.6
   return {
-    position: [d * 0.45, cy + d * 0.35, -d * 0.85],
+    position: [d * 0.45, cy + d * (below ? -0.45 : 0.35), -d * 0.85],
     target: [0, cy, 0],
   }
 }
@@ -116,9 +136,12 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
       isFaceView(view.preset) &&
       camera instanceof THREE.OrthographicCamera
     ) {
-      const fc = faceCamera(size, view.preset, width / Math.max(height, 1))
-      position = fc.position
-      target = fc.target
+      const all = view.fill ? sizeAround(size, view.fill) : size
+      const fc = faceCamera(all, view.preset, width / Math.max(height, 1))
+      // About the middle of the model, not of the box round it.
+      const down = (size[1] - all[1]) / 2
+      position = [fc.position[0], fc.position[1] + down, fc.position[2]]
+      target = [fc.target[0], fc.target[1] + down, fc.target[2]]
       if (view.preset === "top") {
         // A hair toward the front: the orbit keeps +Y up, and this way the
         // model's back is up on screen.
@@ -139,7 +162,7 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
       if (framed.current !== camera && face.current && !reducedMotion())
         from = sameSight(face.current, size, height)
     } else {
-      ;({ position, target } = presetCamera(size))
+      ;({ position, target } = presetCamera(size, view.below))
       camera.near = radius / 100
       camera.far = radius * 100
     }
@@ -174,6 +197,8 @@ function Rig({ size, view }: { size: V3; view: StageView }) {
     size,
     view.preset,
     view.n,
+    view.below,
+    view.fill,
     shot,
     width,
     height,
@@ -253,7 +278,7 @@ export function ViewerStage({
         />
       )}
       {children}
-      {!flat && (
+      {!flat && !view.hangs && (
         <ContactShadows
           key={shadowKey}
           position={[0, shadow.y, 0]}

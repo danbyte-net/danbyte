@@ -12,6 +12,7 @@ import type {
   FloorPlanCrop,
   FloorPlanPlaceable,
   FloorPlanTile,
+  FloorTileMount,
 } from "@/lib/api"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
@@ -94,12 +95,18 @@ import {
 import { PlanInspector } from "./plan-inspector"
 import { PlanRail } from "./plan-rail"
 import { PlanScene3D } from "./plan-scene-3d"
-import { CoverageLegend, useCameraViews } from "./camera-layer"
+import { sceneDrafter } from "./scene-draft"
+import { Edit2dPanel } from "./edit-2d-panel"
+import type { PickedStructure } from "./edit-2d-panel"
+import type { SceneEdit } from "@/components/floorplan3d/scene"
+import type { ScenePayload } from "@/components/floorplan3d/world"
+import { CoverageLegend, useCameraViews, usePlanRoom } from "./camera-layer"
 import { coverage, coverageRegions } from "./camera-view"
 import { planPaperScale, planSvg } from "./plan-svg"
 import type { PlanBox } from "./plan-svg"
 import { PlanToolbar } from "./plan-toolbar"
 import { PlacePicker, UnplacedList } from "./place-picker"
+import { usePlaceInHand } from "./use-place-in-hand"
 import { asPhotos, nearScope, placedOnFloor, roomPrompts } from "./placement"
 import type { NearScope } from "./placement"
 import {
@@ -176,6 +183,9 @@ export interface FloorPlanSearch {
   /** A room, location or area opened and zoomed onto on arrival (a room's
    * Floor plan tab, "Open in floor plan"). */
   area?: string
+  /** A device to place on the plan, from its form, and how it is mounted. */
+  place?: string
+  mounting?: FloorTileMount
   /** The plan's filter (plan-filter.ts filterSnapshot): shareable. */
   pf?: Record<string, unknown>
 }
@@ -360,7 +370,16 @@ export function FloorPlanEditor({
     rev: number | null
   } | null>(null)
   const setRooms = useSetRooms(id)
-  // Tile popover: hover-preview (delayed) + click-to-pin.
+  // Editing, a click opens the inspector: a detail panel left from viewing,
+  // or from another tile, goes.
+  useEffect(() => {
+    if (editing) setDetail((d) => (d?.kind === "tile" ? null : d))
+  }, [editing])
+  useEffect(() => {
+    if (!editing || !selectedId) return
+    setDetail((d) => (d?.kind === "tile" && d.id !== selectedId ? null : d))
+  }, [editing, selectedId])
+  // Tile popover: hover-preview (delayed); a tile without a panel pins it.
   const popover = useTilePopover()
   // Resolve the row list for the tile in hand: a tile type with its own list
   // wins, otherwise it INHERITS the global one (absence = inherit, so the two
@@ -583,8 +602,10 @@ export function FloorPlanEditor({
   // The cameras' views against the walls (camera-view.ts): the 3D room's
   // fans, the PDF's, and the coverage figures - the floor's in the legend
   // under Display > Camera coverage, an area's in its panel.
+  const cameraRoom = usePlanRoom(plan?.ceiling_mm, planTrays, areas)
   const camViews = useCameraViews(shownTiles, walls, {
     cellMm: plan?.cell_mm ?? 0,
+    room: cameraRoom,
     racksBlock: prefs.fovRacksBlock,
     enabled: !!plan,
   })
@@ -605,6 +626,38 @@ export function FloorPlanEditor({
       [areaOutline(a)]
     ).regions[0]
   }, [coverageAreaId, shownShapes, camViews])
+
+  // Edit in the 3D room: the same draft, drawn over the saved room, and the
+  // same selection. Nothing of it exists while viewing.
+  const [structure3d, setStructure3d] = useState<PickedStructure | null>(null)
+  const [drafter] = useState(sceneDrafter)
+  const draft3d = useCallback(
+    (saved: ScenePayload) => drafter(saved, tiles, ed.structure),
+    [drafter, tiles, ed.structure]
+  )
+  const selected3d =
+    editing && view3d && selectedId
+      ? tiles.find((t) => t.id === selectedId)
+      : undefined
+  const edit3d: SceneEdit | null =
+    editing && view3d && plan
+      ? {
+          draft: draft3d,
+          selectedId,
+          onSelect: setSelectedId,
+          onStructure: setStructure3d,
+          handles: selected3d
+            ? {
+                tile: selected3d,
+                layoutMode: plan.layout_mode ?? "grid",
+                onPatch: (patch) => edits.changeTile(selected3d.id, patch),
+                onStart: ed.draft.beginGesture,
+                onEnd: ed.draft.endGesture,
+                onCancel: ed.draft.cancelGesture,
+              }
+            : null,
+        }
+      : null
 
   /** Pick a tool: its canvas mode, nothing selected or half drawn. */
   const selectTool = useCallback(
@@ -631,6 +684,30 @@ export function FloorPlanEditor({
     [ed]
   )
   /** View or Edit. Leaving Edit with unsaved edits asks first. */
+  // Only tiles are edited in the room: another tool is put down there.
+  useEffect(() => {
+    if (view3d && editing && (ed.mode !== "layout" || ed.tool !== "select"))
+      selectTool("select")
+  }, [view3d, editing])
+  /** A wall, tray or area picked in the room, opened on the 2D plan. */
+  const editIn2d = (row: PickedStructure) => {
+    setStructure3d(null)
+    void nav({
+      to: "/floorplans/$id",
+      params: { id },
+      search: (prev: FloorPlanSearch) => ({ ...prev, viz: undefined }),
+    } as never)
+    selectTool(
+      row.kind === "wall"
+        ? "structure"
+        : row.kind === "tray"
+          ? "trays"
+          : "select"
+    )
+    if (row.kind === "wall") ed.setSelectedWallId(row.id)
+    else if (row.kind === "tray") ed.setSelectedTrayId(row.id)
+    else ed.setSelectedShapeId(row.id)
+  }
   const changeEditing = useCallback(
     (on: boolean) => {
       if (!on && isDirty) {
@@ -823,6 +900,21 @@ export function FloorPlanEditor({
   // The objects on this floor as the editor holds it - the unsaved draft
   // included - for the picker's "On this floor" and the Not placed list.
   const onFloor = useMemo(() => placedOnFloor(tiles), [tiles])
+  // A device sent here from its form, in hand until the next click.
+  const inHand = usePlaceInHand({
+    planId: id,
+    place: search.place,
+    mount: search.mounting,
+    ready: canEdit && !view3d && !!plan && !!data.serverTiles,
+    armed: ed.armed,
+    setArmed: ed.setArmed,
+    onFloor,
+    onEdit: () => {
+      selectTool("select")
+      setEdit(true)
+    },
+    onAlready: setSelectedId,
+  })
   const openPlace = useCallback(
     (at: Pt | null = null) => {
       const api = canvasApi.current
@@ -1090,7 +1182,7 @@ export function FloorPlanEditor({
           directionLines: prefs.directionLines,
           callouts: ownCallouts && prefs.callouts === "auto",
           cameras: prefs.showFov
-            ? { racksBlock: prefs.fovRacksBlock }
+            ? { racksBlock: prefs.fovRacksBlock, room: cameraRoom }
             : undefined,
           mmPerPx: planPaperScale(plan, paper),
           cables: withCables
@@ -1267,11 +1359,11 @@ export function FloorPlanEditor({
 
   /** Bring a tile into view: zoomed to on the plan, flown to in 3D. */
   function showTile(tile: FloorPlanTile) {
+    if (editing) setSelectedId(tile.id)
     if (view3d) {
       setFocus3d((f) => ({ kind: "tile", id: tile.id, n: (f?.n ?? 0) + 1 }))
       return
     }
-    if (editing) setSelectedId(tile.id)
     canvasApi.current?.focusTile(tile)
   }
 
@@ -1298,16 +1390,14 @@ export function FloorPlanEditor({
           ])
         },
         showTile: (tile) => {
-          if (view3d) {
+          if (editing || !view3d) setSelectedId(tile.id)
+          if (view3d)
             setFocus3d((f) => ({
               kind: "tile",
               id: tile.id,
               n: (f?.n ?? 0) + 1,
             }))
-            return
-          }
-          setSelectedId(tile.id)
-          canvasApi.current?.focusTile(tile)
+          else canvasApi.current?.focusTile(tile)
         },
         openTilePanel: (tile) => openTilePanel(tile),
         // showTile has just centred it: the popover anchors there.
@@ -1548,7 +1638,7 @@ export function FloorPlanEditor({
           />
         )}
 
-        <div className="relative min-w-0 flex-1">
+        <div className="group/plan relative min-w-0 flex-1">
           {data.contentsQuery.isError && (
             <div className="p-4">
               <QueryError error={data.contentsQuery.error} />
@@ -1585,6 +1675,7 @@ export function FloorPlanEditor({
               popover={popover}
               popoverFields={popoverFields}
               onSelectTile={setSelectedId}
+              edit={edit3d}
               focusTarget={focus3d}
               prefs={prefs}
               capacity={capacity}
@@ -1699,7 +1790,17 @@ export function FloorPlanEditor({
                     : undefined
               }
               ed={ed}
-              edits={edits}
+              edits={
+                inHand.row
+                  ? {
+                      ...edits,
+                      createAt: (r) => {
+                        const row = inHand.take()
+                        if (row) placeAt([row], [r.x + r.w / 2, r.y + r.h / 2])
+                      },
+                    }
+                  : edits
+              }
               structure={structure}
               outline={editing ? outline : undefined}
               onion={onionLayer}
@@ -1731,6 +1832,7 @@ export function FloorPlanEditor({
               roles={roles.data?.results ?? []}
               popover={popover}
               popoverFields={popoverFields}
+              panelTileId={detail?.kind === "tile" ? detail.id : null}
               capacity={capacity}
               racksOpen={racksOpen}
               colorLegend={planLegend}
@@ -2075,7 +2177,15 @@ export function FloorPlanEditor({
             })()}
         </div>
 
-        {editing && !view3d && (
+        {editing && view3d && structure3d && (
+          <Edit2dPanel
+            row={structure3d}
+            structure={ed.structure}
+            shapes={ed.shapes}
+            onEdit={() => editIn2d(structure3d)}
+          />
+        )}
+        {editing && !(view3d && structure3d) && (
           <PlanInspector
             plan={plan}
             ed={ed}
@@ -2090,6 +2200,7 @@ export function FloorPlanEditor({
             roles={roles.data?.results ?? []}
             openTile={openTile}
             coverage={areaCoverage}
+            views={camViews}
             onShowTrayCables={(tid, at) =>
               canvasApi.current?.showTrayCables?.(tid, at)
             }

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { queryOptions, useQuery } from "@tanstack/react-query"
 
 import { api, ApiError } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
@@ -51,11 +51,9 @@ export function DiffLine({ line }: { line: string }) {
   )
 }
 
-// Reads the device's latest reported config drift (the runner POSTs actual
-// config back to /api/devices/<id>/config-state/). Read-only - Danbyte never
-// pulls from the device itself.
-export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
-  const q = useQuery({
+/** What a runner last reported, or null. */
+export const configState = (deviceId: string) =>
+  queryOptions({
     queryKey: ["device-config-state", deviceId],
     queryFn: async () => {
       try {
@@ -68,6 +66,14 @@ export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
         throw err
       }
     },
+  })
+
+// Reads the device's latest reported config drift (the runner POSTs actual
+// config back to /api/devices/<id>/config-state/). Read-only - Danbyte never
+// pulls from the device itself.
+export function DeviceDriftPanel({ deviceId }: { deviceId: string }) {
+  const q = useQuery({
+    ...configState(deviceId),
     refetchInterval: 30_000,
   })
 

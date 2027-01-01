@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest"
 
 import { zoomTowards } from "./camera-math"
 import {
-  FLOOR_MAX_POLAR,
   MARKER_FADE_IN,
   MARKER_FADE_OUT,
   MARKER_HOLD,
-  MODEL_MAX_POLAR,
   adaptiveFar,
   adaptiveNear,
   NEAR_FAR_RATIO,
@@ -15,7 +13,12 @@ import {
   easeShare,
   inView,
   markerOpacity,
-  orbitLimited,
+  orbitView,
+  aboveFloor,
+  clampPitch,
+  isClick,
+  pastSlop,
+  turnPivot,
   orthoZoomAt,
   orthoZoomFactor,
   polarOf,
@@ -66,62 +69,98 @@ describe("inView", () => {
   })
 })
 
-describe("orbitLimited - level horizon, never under the floor", () => {
+describe("orbitView - level horizon, up from the floor, never flipped", () => {
   const pivot: Vec3 = [0, 1, 0]
   const cam: Vec3 = [0, 3, 5]
   const target: Vec3 = [0, 1, 0]
+  const up = (r: { cam: Vec3; target: Vec3 }) =>
+    Math.PI / 2 - polarOf(sub(r.cam, r.target))
 
   it("keeps the distance to the pivot and turns freely in yaw", () => {
-    const r = orbitLimited(cam, target, pivot, 0.7, 0, {
-      maxPolar: FLOOR_MAX_POLAR,
-    })
+    const r = orbitView(cam, target, pivot, 0.7, 0)
     expect(len(sub(r.cam, pivot))).toBeCloseTo(len(sub(cam, pivot)))
     expect(r.cam[1]).toBeCloseTo(3)
   })
 
-  it("stops a tilt at the pivot's horizon (85°), not past it", () => {
-    const r = orbitLimited(cam, target, pivot, 0, 2, {
-      maxPolar: FLOOR_MAX_POLAR,
-    })
-    const p = polarOf(sub(r.cam, pivot))
-    expect(p).toBeLessThanOrEqual(FLOOR_MAX_POLAR + 1e-6)
-    expect(p).toBeGreaterThan(FLOOR_MAX_POLAR - 0.01)
-    expect(r.cam[1]).toBeGreaterThan(pivot[1])
+  it("goes below the centre and looks up at it, down to the floor", () => {
+    const high: Vec3 = [0, 2.6, 0]
+    const r = orbitView(cam, high, high, 0, 0.5, 0.1)
+    expect(r.cam[1]).toBeLessThan(high[1])
+    expect(r.cam[1]).toBeGreaterThanOrEqual(0.1 - 1e-6)
+    expect(r.target[1]).toBeGreaterThan(r.cam[1])
+  })
+
+  it("on the floor it goes on tilting up where it stands", () => {
+    const a = orbitView(cam, target, [0, 0, 0], 0, 1.2, 0.1)
+    const b = orbitView(cam, target, [0, 0, 0], 0, 1.6, 0.1)
+    expect(a.cam[1]).toBeCloseTo(0.1, 3)
+    expect(b.cam).toEqual(a.cam.map((v) => expect.closeTo(v, 3)))
+    expect(Math.abs(up(a) - up(b))).toBeCloseTo(0.4, 3)
   })
 
   it("a lone model may be seen from below", () => {
-    const r = orbitLimited(cam, target, pivot, 0, 2, {
-      maxPolar: MODEL_MAX_POLAR,
-    })
-    expect(r.cam[1]).toBeLessThan(pivot[1])
+    expect(orbitView(cam, target, pivot, 0, 1).cam[1]).toBeLessThan(0)
   })
 
-  it("a camera already past the limit may tilt back, never further", () => {
-    const low: Vec3 = [0, 0.8, 5]
-    const back = orbitLimited(low, target, pivot, 0, -0.3, {
-      maxPolar: FLOOR_MAX_POLAR,
-    })
-    expect(back.cam[1]).toBeGreaterThan(0.8)
-    const worse = orbitLimited(low, target, pivot, 0, 0.3, {
-      maxPolar: FLOOR_MAX_POLAR,
-    })
-    expect(worse.cam[1]).toBeCloseTo(0.8)
+  it("never tips over the top or the bottom", () => {
+    const over = orbitView(cam, target, pivot, 0, -5)
+    expect(over.target[1]).toBeLessThan(over.cam[1])
+    expect(clampPitch(cam, target, -5)).toBeGreaterThan(-Math.PI / 2)
+    const under = orbitView(cam, target, pivot, 0, clampPitch(cam, target, 9))
+    expect(under.target[1]).toBeGreaterThan(under.cam[1])
+  })
+})
+
+describe("aboveFloor - lifted without turning the view", () => {
+  const dir = (r: { cam: Vec3; target: Vec3 }) => unit(sub(r.target, r.cam))
+
+  it("lifts camera and target together", () => {
+    const r = aboveFloor([0, -1, 5], [0, 1, 0], 0.1, 0.05)
+    expect(r.cam[1]).toBeCloseTo(0.1)
+    expect(r.target[1]).toBeCloseTo(2.1)
   })
 
-  it("keeps the camera above minY", () => {
-    const r = orbitLimited([0, 3, 5], target, [0, 0, 0], 0, 3, {
-      maxPolar: MODEL_MAX_POLAR,
-      minY: 0.1,
-    })
-    expect(r.cam[1]).toBeGreaterThanOrEqual(0.1 - 1e-6)
+  it("slides a target under the floor up the sight line", () => {
+    const from = { cam: [0, 2, 5] as Vec3, target: [0, -1, 0] as Vec3 }
+    const r = aboveFloor(from.cam, from.target, 0.1, 0.05)
+    expect(r.target[1]).toBeCloseTo(0.05)
+    dir(r).forEach((v, i) => expect(v).toBeCloseTo(dir(from)[i]))
+  })
+})
+
+describe("a click or a drag", () => {
+  it("a short press that stays within 4 px is a click", () => {
+    expect(pastSlop(3, 2)).toBe(false)
+    expect(pastSlop(4, 2)).toBe(true)
+    expect(isClick(false, 200)).toBe(true)
+    expect(isClick(false, 1500)).toBe(false)
+    expect(isClick(true, 200)).toBe(false)
+  })
+})
+
+describe("turnPivot - what a drag turns about", () => {
+  const under = { point: [1, 0, 0] as Vec3, distance: 5 }
+  const o = {
+    centre: null,
+    whole: null,
+    under,
+    target: [9, 9, 9] as Vec3,
+    targetDistance: 6,
+  }
+
+  it("the set centre, then a whole object's middle, then the pointer", () => {
+    const centre: Vec3 = [2, 2, 2]
+    const whole: Vec3 = [3, 3, 3]
+    expect(turnPivot({ ...o, centre, whole })).toBe(centre)
+    expect(turnPivot({ ...o, whole })).toBe(whole)
+    expect(turnPivot(o)).toBe(under.point)
   })
 
-  it("never flips over the top", () => {
-    const r = orbitLimited(cam, target, pivot, 0, -5, {
-      maxPolar: FLOOR_MAX_POLAR,
-    })
-    // Still looking down at the target, not upside down.
-    expect(r.target[1]).toBeLessThan(r.cam[1])
+  it("the view's middle with nothing there, or only far off", () => {
+    expect(turnPivot({ ...o, under: null })).toBe(o.target)
+    expect(turnPivot({ ...o, under: { ...under, distance: 90 } })).toBe(
+      o.target
+    )
   })
 })
 
@@ -181,6 +220,7 @@ describe("classifyWheel - trackpad swipe pans, pinch and wheel zoom", () => {
 
   it("a sideways swipe pans; a straight mouse wheel zooms", () => {
     expect(classifyWheel(ev({ deltaX: 3, deltaY: 2 }), null)).toBe("pan")
+    expect(classifyWheel(ev({ deltaX: 1, deltaY: 9 }), null)).toBe("zoom")
     expect(classifyWheel(ev({ deltaY: 100 }), null)).toBe("zoom")
     expect(classifyWheel(ev({ deltaY: 3, deltaMode: 1 }), null)).toBe("zoom")
   })
@@ -250,10 +290,9 @@ describe("easeShare - damping, and none under reduced motion", () => {
 })
 
 describe("markerOpacity", () => {
-  it("fades in over 0.6 s, holds, fades out", () => {
-    expect(MARKER_FADE_IN).toBeCloseTo(0.6)
+  it("fades in quickly, holds, fades out", () => {
     expect(markerOpacity(0, false)).toBe(0)
-    expect(markerOpacity(0.3, false)).toBeCloseTo(0.5)
+    expect(markerOpacity(MARKER_FADE_IN / 2, false)).toBeCloseTo(0.5)
     expect(markerOpacity(MARKER_FADE_IN + 0.1, false)).toBe(1)
     const end = MARKER_FADE_IN + MARKER_HOLD + MARKER_FADE_OUT
     expect(markerOpacity(end + 0.01, false)).toBe(0)

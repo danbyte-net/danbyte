@@ -282,12 +282,12 @@ class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
         if obj.inventory_items.exists() or pp.usage(obj, _EVERYONE, obj.tenant):
             return Response({"detail": f"{obj.name} is in use - it can't be deleted."},
                             status=status.HTTP_409_CONFLICT)
-        field = obj.model_3d
+        files = [f for f in (obj.model_3d, obj.front_image, obj.rear_image) if f]
         with transaction.atomic():
             self._check_version(obj)
             obj.delete()
-        if field:
-            field.storage.delete(field.name)
+        for f in files:
+            f.storage.delete(f.name)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(

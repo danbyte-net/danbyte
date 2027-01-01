@@ -8,7 +8,8 @@ import { legendIsEmpty } from "@/lib/faceplate-colors"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 import { useMe } from "@/lib/use-me"
 import { FaceplateLegend } from "@/components/device-faceplate"
-import { CameraModeToggle } from "@/components/camera-mode-toggle"
+import { PortsToggle } from "@/components/ports-toggle"
+import { ViewButtons } from "@/components/view-buttons"
 import { BarButton } from "@/components/map-toolbar"
 import { useLegendCollector } from "@/components/speed-scale"
 import { PartMarkerMenu, useCanSetPartStatus } from "@/components/part-status"
@@ -26,6 +27,9 @@ import {
 import { CabinetMesh } from "@/components/floorplan3d/cabinet-mesh"
 import { CARD_PLACE, useCardPlace } from "@/components/floorplan3d/hud-cards"
 import type { FlyToRequest } from "@/components/floorplan3d/camera-rig"
+import { useEscapeLadder } from "@/components/floorplan3d/escape"
+import { ViewControl } from "@/components/floorplan3d/view-control"
+import { ViewMenu } from "@/components/floorplan3d/view-menu"
 import {
   OBJECT_VIEWS,
   SOLO_PLAN,
@@ -138,6 +142,22 @@ export default function CabinetScene({
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
 
+  const [view] = useState(() => new ViewControl())
+  const openPartMenu = (at: PartMarkerAt) => {
+    view.claim(true)
+    setPartMenu(at)
+  }
+  useEscapeLadder(
+    {
+      clear: () => {
+        setPicked(null)
+        return !!picked
+      },
+    },
+    view,
+    !!picked
+  )
+
   const look = (v: ObjectView) => {
     const vp = viewpoint(v, doorOpen)
     flyToRef.current = {
@@ -174,9 +194,8 @@ export default function CabinetScene({
               <BarButton onClick={() => look("front")}>Front</BarButton>
               <BarButton onClick={() => look("rear")}>Rear</BarButton>
             </div>
-            <CameraModeToggle />
+            <PortsToggle />
             <BarButton
-              className="ml-auto"
               onClick={() =>
                 downloadStagePng(captureRef.current, `${cabinet.name}-3d.png`)
               }
@@ -202,6 +221,7 @@ export default function CabinetScene({
                 maxDistance: dist * 3,
                 requestRef: flyToRef,
                 keyboard: false,
+                view,
               }}
               stamp={`${doorOpen}|${picked?.deviceId}|${picked?.port?.marker}`}
               invalidateRef={invalidateRef}
@@ -249,12 +269,12 @@ export default function CabinetScene({
                 onLegend={onLegend}
                 onDeviceMenu={(dev, target, at) => {
                   setPartMenu(null)
-                  void deviceMenus.open(dev, target, at)
+                  view.claim(deviceMenus.open(dev, target, at))
                 }}
                 onPortMenu={
                   canSetStatus
                     ? (_, deviceId, marker, at) =>
-                        setPartMenu({
+                        openPartMenu({
                           ...at,
                           deviceId,
                           marker: marker.name,
@@ -265,6 +285,7 @@ export default function CabinetScene({
               />
               <ShadowFloor size={size * 6} />
             </Stage>
+            <ViewButtons onReset={() => look("angle")} besideBar />
             <CabinetDeviceHoverHud
               store={hover}
               cabinetOf={() => named}
@@ -298,8 +319,13 @@ export default function CabinetScene({
                   className={CARD_PLACE[card.place]}
                 />
               ))}
-            <PartMarkerMenu menu={partMenu} onClose={() => setPartMenu(null)} />
-            {deviceMenus.menus}
+            <ViewMenu view={view}>
+              <PartMarkerMenu
+                menu={partMenu}
+                onClose={() => setPartMenu(null)}
+              />
+              {deviceMenus.menus}
+            </ViewMenu>
           </>
         ) : (
           <NoWebGL />

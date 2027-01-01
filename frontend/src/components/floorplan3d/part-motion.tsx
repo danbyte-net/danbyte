@@ -60,6 +60,11 @@ export class PartMotion {
     }
   }
 
+  /** The model itself was turned: what follows its parts looks again. */
+  refresh() {
+    this.followers.forEach((fn) => fn())
+  }
+
   /** Go to `view` (null: closed) from wherever the parts are. `jump`: at
    * once, for the first draw and for less motion. */
   open(view: ModelView | null, jump: boolean) {
@@ -79,6 +84,11 @@ export class PartMotion {
 
   get moving(): boolean {
     return this.phases.length > 0
+  }
+
+  /** The view that stands open and still; null while closed or moving. */
+  get openView(): ModelView | null {
+    return this.moving ? null : this.view
   }
 
   /** One frame of the movement, `dt` seconds after the last. The first one

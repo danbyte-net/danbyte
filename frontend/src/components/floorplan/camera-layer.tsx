@@ -1,12 +1,23 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react"
 
-import type { FloorPlanTile, FloorPlanWall } from "@/lib/api"
+import type {
+  FloorPlanTile,
+  FloorPlanTray,
+  FloorPlanWall,
+  RaisedFloorArea,
+} from "@/lib/api"
 import { LegendRow } from "@/components/map-legend"
 
 import { CELL } from "./canvas-geometry"
-import { cameraViews, formatCoverage, polygonPath } from "./camera-view"
+import {
+  cameraViews,
+  formatCoverage,
+  polygonPath,
+  viewKey,
+} from "./camera-view"
+import { planRoom } from "./scene-draft"
 import { BareFrame } from "./plan-legend"
-import type { CameraView } from "./camera-view"
+import type { CameraView, ViewOptions } from "./camera-view"
 import type { Pt } from "./shapes"
 
 // The cameras' fields of view on the 2D plan, cut short by walls
@@ -14,21 +25,40 @@ import type { Pt } from "./shapes"
 
 const NO_VIEWS: CameraView[] = []
 
+/** What the plan's cameras hang on, the same object while none of it
+ * moves. */
+export function usePlanRoom(
+  ceilingMm: number | undefined,
+  trays: readonly FloorPlanTray[] | undefined,
+  raised: readonly RaisedFloorArea[] | undefined
+): ViewOptions["room"] {
+  return useMemo(
+    () => planRoom(ceilingMm, trays, raised),
+    [ceilingMm, trays, raised]
+  )
+}
+
 /** Every camera's view, recomputed at most every `throttleMs` while the
  * tiles or walls change (a drag) - the last change always lands. Cached
  * per camera, so a camera nothing moved near costs nothing. */
 export function useCameraViews(
   tiles: readonly FloorPlanTile[],
   walls: readonly FloorPlanWall[],
-  opts: { cellMm: number; racksBlock: boolean; enabled: boolean },
+  opts: {
+    cellMm: number
+    racksBlock: boolean
+    enabled: boolean
+    /** What a lens hangs on; the same object while nothing in it moves. */
+    room?: ViewOptions["room"]
+  },
   throttleMs = 0
 ): CameraView[] {
-  const { cellMm, racksBlock, enabled } = opts
+  const { cellMm, racksBlock, enabled, room } = opts
   const compute = () =>
-    enabled ? cameraViews(tiles, walls, { cellMm, racksBlock }) : NO_VIEWS
+    enabled ? cameraViews(tiles, walls, { cellMm, racksBlock, room }) : NO_VIEWS
   const direct = useMemo(
     () => (throttleMs ? null : compute()),
-    [tiles, walls, cellMm, racksBlock, enabled, throttleMs]
+    [tiles, walls, cellMm, racksBlock, enabled, room, throttleMs]
   )
   const [held, setHeld] = useState<CameraView[]>(() =>
     throttleMs ? compute() : NO_VIEWS
@@ -42,7 +72,7 @@ export function useCameraViews(
       setHeld(compute())
     }, wait)
     return () => window.clearTimeout(id)
-  }, [tiles, walls, cellMm, racksBlock, enabled, throttleMs])
+  }, [tiles, walls, cellMm, racksBlock, enabled, room, throttleMs])
   return direct ?? held
 }
 
@@ -57,20 +87,18 @@ export const LiveCameraLayer = memo(function LiveCameraLayer({
   walls,
   cellMm,
   racksBlock,
+  room,
   regions,
   width,
   height,
   showSeen = false,
-  only = null,
 }: {
   part: "cones" | "coverage"
-  /** Cones: only these cameras' (Detail by zoom: the hovered or selected
-   * one); null draws every one. */
-  only?: ReadonlySet<string> | null
   tiles: readonly FloorPlanTile[]
   walls: readonly FloorPlanWall[]
   cellMm: number
   racksBlock: boolean
+  room?: ViewOptions["room"]
   /** Coverage: the floor measured, in cells, and the grid. */
   regions?: readonly Pt[][]
   width?: number
@@ -80,13 +108,10 @@ export const LiveCameraLayer = memo(function LiveCameraLayer({
   const views = useCameraViews(
     tiles,
     walls,
-    { cellMm, racksBlock, enabled: true },
+    { cellMm, racksBlock, room, enabled: true },
     40
   )
-  if (part === "cones")
-    return (
-      <CameraCones views={only ? views.filter((v) => only.has(v.id)) : views} />
-    )
+  if (part === "cones") return <CameraCones views={views} />
   return (
     <CoverageOverlay
       views={views}
@@ -105,7 +130,7 @@ export function CameraCones({ views }: { views: readonly CameraView[] }) {
     <g pointerEvents="none" data-camera-views="">
       {views.map((v) => (
         <path
-          key={v.id}
+          key={viewKey(v)}
           data-fov={v.id}
           d={polygonPath(v.polygon, CELL)}
           fill={v.color}

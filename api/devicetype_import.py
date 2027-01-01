@@ -460,10 +460,14 @@ def import_devicetype_yaml(
 
     rack_mount = (read_rack_mount(data.get("rack_mount"), skipped)
                   if "rack_mount" in data else None)
+    from .cameras import read_yaml as read_camera
+
+    camera = read_camera(data.get("camera"), skipped) if "camera" in data else None
     dt = DeviceType.objects.create(
         tenant=tenant,
         owning_site=owning_site,
         rack_mount=rack_mount,
+        camera=camera,
         name=model,
         manufacturer=manufacturer,
         model=part_number or model,

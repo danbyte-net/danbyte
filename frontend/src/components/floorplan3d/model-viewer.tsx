@@ -19,7 +19,13 @@ import {
   usePortPerms,
 } from "@/components/model-viewer-menus"
 import type { BayMenuAt, PortMenuAt } from "@/components/model-viewer-menus"
-import type { FacePort, Model3DEffective, ModelView } from "@/lib/api"
+import type {
+  CameraAim,
+  DeviceFloorPose,
+  FacePort,
+  Model3DEffective,
+  ModelView,
+} from "@/lib/api"
 import type { DeviceLeds } from "@/lib/led-state"
 import { plannedParts } from "@/lib/model-assembly"
 import { memberText } from "@/lib/stacks"
@@ -46,6 +52,9 @@ import {
 import type { MappedPortPick } from "./device-model-port-markers"
 import { BayHits } from "./bay-hits"
 import { CameraRig } from "./camera-rig"
+import { useEscapeLadder } from "./escape"
+import { ViewControl } from "./view-control"
+import { ViewMenu } from "./view-menu"
 import { MotionScope, useMotionState } from "./part-motion"
 import { viewShot } from "./part-rig"
 import { PortPickPrecedence } from "./port-pick"
@@ -60,6 +69,9 @@ import {
   presetCamera,
 } from "./viewer-stage"
 import type { ViewPreset } from "./viewer-stage"
+import { upInModel } from "./bay-label"
+import { modelTiltsToBottom, poseAim, turnJoints } from "./joints"
+import { HungStand, hungPose } from "./viewer-mount"
 import { modelTargetM } from "./world"
 
 /**
@@ -112,6 +124,7 @@ export interface ModelViewerProps {
     width_mm?: number | null
     height_mm?: number | null
     depth_mm?: number | null
+    u_height?: number | null
   } | null
   /** A device: its markers coloured by port state. */
   deviceId?: string | null
@@ -131,6 +144,9 @@ export interface ModelViewerProps {
   /** A stack member: draw every member the reader may view, stacked, with
    * the stack cables (stack-viewer). */
   stackView?: boolean
+  /** How the device hangs and is aimed on its floor plan. None: its
+   * joints at rest, and nothing about a mounting. */
+  pose?: DeviceFloorPose | null
   /** The camera preset; `n` replays the same one. */
   view?: { preset: ViewPreset; n: number }
   /** The view with moving parts that is open (`model.views`), by id. */
@@ -163,6 +179,8 @@ export interface Pickers {
   /** Clears the selection, as a click on empty space does. */
   onClearSelection?: () => void
 }
+
+const CLOSED_VIEW: ModelView = { id: "", name: "" }
 
 function Fitted({
   entry,
@@ -208,28 +226,74 @@ function Fitted({
   )
   // Keyed on what it says: a poll brings a new object for the same view.
   const open = useMemo(() => JSON.parse(viewKey) as ModelView | null, [viewKey])
+  const poseKey = JSON.stringify(props.pose ?? null)
+  const pose = useMemo(
+    () => JSON.parse(poseKey) as DeviceFloorPose | null,
+    [poseKey]
+  )
+  const iso = !open && !isFaceView(view.preset)
+  const uHeight = props.sizeMm?.u_height ?? 0
+  const hanging = useMemo(
+    () =>
+      pose
+        ? hungPose(pose, size, {
+            u_height: uHeight,
+            toBottom: modelTiltsToBottom(entry.scene!, upInModel(fit.rotation)),
+          })
+        : null,
+    [pose, size, uHeight, entry.scene, fit]
+  )
+  const hung = iso ? hanging : null
+  const aim = useMemo(
+    () => poseAim(entry.scene!, fit.rotation, pose, hanging?.matrix ?? null),
+    [entry.scene, fit, pose, hanging]
+  )
   const shown = useMemo(
-    () => (open ? viewShot(entry.scene!, fitMatrix(fit), open) : null),
-    [entry.scene, fit, open]
+    () =>
+      open
+        ? viewShot(entry.scene!, fitMatrix(fit), open, (root) =>
+            turnJoints(root, aim)
+          )
+        : null,
+    [entry.scene, fit, open, aim]
+  )
+  // Turned, a camera reaches past its box at rest.
+  const fill = useMemo(
+    () =>
+      !hung &&
+      !open &&
+      (aim?.aim_pan ?? aim?.aim_tilt ?? aim?.aim_roll ?? null) !== null
+        ? viewShot(entry.scene!, fitMatrix(fit), CLOSED_VIEW, (root) =>
+            turnJoints(root, aim)
+          ).bounds
+        : null,
+    [entry.scene, fit, open, aim, hung]
   )
   const shadowKey = `${props.model.url}|${partsKey}`
   const stage = (key: string) => (
     <ViewerStage
-      size={size}
+      size={hung?.size ?? size}
       baked={baked}
-      view={shown ? { ...view, shot: shown.shot } : view}
-      reach={shown?.bounds}
+      view={
+        shown
+          ? { ...view, shot: shown.shot }
+          : { ...view, hangs: !!hung, below: hung?.below, fill }
+      }
+      reach={shown?.bounds ?? fill}
       shadowKey={key}
     >
       <PlugOverlayScope>
-        <FittedContent
-          entry={entry}
-          fit={fit}
-          parts={parts}
-          props={props}
-          pickers={pickers}
-          leds={props.deviceId ? (leds[props.deviceId] ?? null) : undefined}
-        />
+        <HungStand hung={hung}>
+          <FittedContent
+            entry={entry}
+            fit={fit}
+            parts={parts}
+            props={props}
+            aim={aim}
+            pickers={pickers}
+            leds={props.deviceId ? (leds[props.deviceId] ?? null) : undefined}
+          />
+        </HungStand>
       </PlugOverlayScope>
     </ViewerStage>
   )
@@ -262,11 +326,14 @@ export function FittedContent({
   fit,
   parts,
   props,
+  aim = null,
   pickers,
   leds,
   deviceId,
   onPortHover,
 }: {
+  /** What its joints are turned to; null is their rest. */
+  aim?: CameraAim | null
   entry: ModelEntry
   fit: ReturnType<typeof fittedModel>
   parts: readonly ReadyPart[]
@@ -319,6 +386,7 @@ export function FittedContent({
         pluggables={pluggables}
         deviceId={deviceId}
         serials={serials}
+        aim={aim}
         overlay={
           pickBays
             ? (root, drawn) => (
@@ -543,6 +611,18 @@ export default function ModelViewer(props: ModelViewerProps) {
     [deviceId, props.model.url, props.stackView, props.openView, pickBay]
   )
 
+  const [view] = useState(() => new ViewControl())
+  useEscapeLadder(
+    {
+      clear: () => {
+        setSelection(null)
+        return !!selection
+      },
+    },
+    view,
+    !!selection
+  )
+
   const pickers: Pickers = {
     selection,
     onSelectPort: (pk) => {
@@ -553,6 +633,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       ? (pk, at) => {
           // Every port offers Open; the rest is gated in the menu itself.
           if (portMenuItems(pk.port, portPermsIface).length === 0) return
+          view.claim(true)
           setBayMenu(null)
           setPortMenu({ ...at, port: pk.port })
         }
@@ -565,6 +646,7 @@ export default function ModelViewer(props: ModelViewerProps) {
     onBayMenu: (bay, at) => {
       const row = bays.data?.results.find((b) => b.name === bay) ?? null
       if (bayMenuItems(row, bayPerms).length === 0) return
+      view.claim(true)
       setPortMenu(null)
       setBayMenu({ ...at, bay })
     },
@@ -592,6 +674,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           target={[0, 0, 0]}
           keyboard={false}
           floor={false}
+          view={view}
           minDistance={0.005}
           minNear={0.0005}
         />
@@ -603,19 +686,21 @@ export default function ModelViewer(props: ModelViewerProps) {
           onClose={() => setSelection(null)}
         />
       )}
-      {deviceId && (
-        <ModelViewerMenus
-          deviceId={deviceId}
-          deviceName={props.deviceName}
-          manufacturerId={props.manufacturerId}
-          portMenu={portMenu}
-          bayMenu={bayMenu}
-          onClose={() => {
-            setPortMenu(null)
-            setBayMenu(null)
-          }}
-        />
-      )}
+      <ViewMenu view={view}>
+        {deviceId && (
+          <ModelViewerMenus
+            deviceId={deviceId}
+            deviceName={props.deviceName}
+            manufacturerId={props.manufacturerId}
+            portMenu={portMenu}
+            bayMenu={bayMenu}
+            onClose={() => {
+              setPortMenu(null)
+              setBayMenu(null)
+            }}
+          />
+        )}
+      </ViewMenu>
     </div>
   )
 }

@@ -632,7 +632,28 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
   // shows.
   const pathwaysOn = useRackPathwaysShown()
   const waysFill = useCableWaysFill()
-  const [pathway, setPathway] = useState<PathwayTarget | null>(null)
+  // An existing one is in the URL, so its card in 3D can link to it.
+  const [pathwayKey, setPathwayKey] = useUrlTab("", "pathway")
+  const [preset, setPreset] = useState<PathwayTarget | null>(null)
+  const pathway = useMemo<PathwayTarget | null>(
+    () => preset ?? (pathwayKey ? { key: pathwayKey } : null),
+    [preset, pathwayKey]
+  )
+  const setPathway = useCallback(
+    (t: PathwayTarget | null) => {
+      const key = t && "key" in t ? t.key : ""
+      setPreset(t && !key ? t : null)
+      if (key !== pathwayKey) setPathwayKey(key)
+    },
+    [pathwayKey, setPathwayKey]
+  )
+  const manager = useMemo(
+    () => ({
+      selected: pathwayKey || null,
+      onOpen: (key: string) => setPathway({ key }),
+    }),
+    [pathwayKey, setPathway]
+  )
   const layer = useMemo(
     () =>
       pathwaysOn
@@ -641,7 +662,7 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
             onOpen: setPathway,
           }
         : undefined,
-    [pathwaysOn, pathway]
+    [pathwaysOn, pathway, setPathway]
   )
   // The panel narrows the faces: keep the pathway pressed (or the face
   // pressed to add one) in sight once the zoom has settled.
@@ -652,7 +673,9 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
       const faces = facesRef.current
       const el =
         "key" in pathway
-          ? faces?.querySelector('[data-pathway][aria-pressed="true"]')
+          ? faces?.querySelector(
+              '[data-pathway][aria-pressed="true"], [data-manager][aria-pressed="true"]'
+            )
           : pathway.preset.face
             ? faces?.querySelector(`[data-face="${pathway.preset.face}"]`)
             : null
@@ -688,7 +711,7 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
     ro.observe(faces)
     return () => ro.disconnect()
   }, [viz])
-  const panelOpen = !!layer && !!pathway
+  const panelOpen = !!pathway
   // Front and rear one above the other: when even the smallest zoom can't
   // fit them side by side (the Pathways layer's strips, a narrow page, the
   // panel), rather than cutting the rear off.
@@ -849,12 +872,13 @@ function RackFaces({ rack, ports }: { rack: Rack; ports?: RackPortState }) {
                         ports={livePorts ? ports : undefined}
                         show={show}
                         pathways={layer}
+                        manager={manager}
                       />
                     </div>
                   ))}
                 </div>
               </HScroll>
-              {layer && pathway && (
+              {pathway && (
                 // The panel beside the faces, which shrink to fit beside it.
                 <div className="relative min-h-[34rem] w-[20.75rem] shrink-0 self-stretch">
                   <PathwayPanel

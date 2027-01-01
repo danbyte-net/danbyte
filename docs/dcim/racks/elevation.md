@@ -14,6 +14,8 @@ The rack's **Overview** draws the front and the rear beside each other. Point at
 
 A device with full depth shows its rear on the other side. Where there is no picture of it, its place is striped.
 
+Horizontal [cable managers](cables.md#pathways) are drawn in their units. Give one an accessory type from a [model pack](../model-packs/format.md#rack-accessories) for its picture and its 3D model. Without one it is a plain plate.
+
 Under **Display**:
 
 - **Text** writes the names over the photos.
@@ -38,12 +40,38 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 |---|---|
 | Look straight at it | **Front** or **Rear** |
 | Go closer to a device | Double-click it |
-| See the cables | **Cables in racks**: **Show**, **Ghost** or **Hide** |
-| See patch cables hang | **Cable shape → Natural**, see [Cable shape](cables.md#cable-shape) |
-| Hide the transceivers and plugs | **Pluggables** |
+| Go back to the first view | The round arrow, **Reset view**, or ++0++ with the pointer over the rack |
+| Find the ports | **Ports** outlines every port in the color of its speed and makes the plugs and cables see-through. A port in use is filled |
+| Choose what is drawn | **Display** |
 | Save a picture | **PNG** |
 
+**Display** has these choices. Your browser keeps them, and the 3D room uses the same ones:
+
+| | |
+|---|---|
+| **Pluggables** | Shows, ghosts or hides transceivers and plugs |
+| **Port labels** | The names on the ports |
+| **Blank panels** | Blanking panels in empty units |
+| **Cables in racks** | Shows, ghosts or hides cables with a [route in the rack](cables.md#cable-ways) |
+| **Cable shape** | How short patch cables hang, see [Cable shape](cables.md#cable-shape) |
+| **Stack cables** | Shows, ghosts or hides stack cables |
+| **Cable manager fill** | Colors the cable managers by how full they are |
+
 The rack is drawn without its doors here. They show in the [3D room](../../features/floor-plans/3d.md).
+
+### Connected racks {#connected-racks}
+
+**Connected racks** shows the racks this one has cables to beside it, with those cables. The racks with the most cables stand nearest. It is only a picture: the racks stand in a row, not as on the floor plan, and the way of the cables between them isn't stored.
+
+| To | Do this |
+|---|---|
+| See more than the first four racks | **Show 4 more** in the toolbar, up to 24 racks |
+| See which cables go to a rack | Point at the rack |
+| Open a rack | Click it, then **Open rack** |
+| Select a device or a port in it | Click the rack, then the device or the port |
+| See all of them | **Front**, **Rear** or **Reset view** |
+
+**Connected racks** is greyed out when the rack has no cables to other racks. Cables to a device that isn't in a rack don't count, and a cable to a patch panel counts for the rack the panel is in. You only see cables, devices and racks you have access to.
 
 ### Look {#look}
 
@@ -51,7 +79,7 @@ The **Look** card on a rack or a rack type says how the rack is drawn: the frame
 **Type's**. Without a type it is a black cabinet with perforated doors.
 
 - **Kit** draws a real model of rack from a [model pack](../model-packs/format.md#rack-kits).
-- **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Blank panels** in the toolbar hides them for you.
+- **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Display → Blank panels** hides them for you.
 
 ## Export {#export}
 

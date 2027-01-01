@@ -10,6 +10,8 @@ import { RowCheckBadge } from "@/components/foldable-group"
 import { BarButton, BarTip } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 
+import { HudActions } from "./hud-actions"
+import type { HudActionsProps } from "./hud-actions"
 import { PortHud } from "./hud-cards"
 import type { Sel } from "./rack-mesh"
 import type { SceneTile } from "./world"
@@ -84,16 +86,7 @@ export function CabinetHud({
   tile: SceneTile
   liveState: FloorPlanLiveState | null
   /** The selected cabinet's controls; left out, the card is a preview. */
-  actions?: {
-    focused: boolean
-    onToggleFocus: () => void
-    /** The door stands open, and the way to swing it. */
-    doorOpen: boolean
-    onToggleDoor: () => void
-    onIsolateRow: () => void
-    /** Present only when the cabinet stands in a zone. */
-    onIsolateZone?: () => void
-  }
+  actions?: HudActionsProps
 }) {
   const cabinet = tile.cabinet
   if (!cabinet) return null
@@ -131,31 +124,8 @@ export function CabinetHud({
       </div>
       {actions && (
         <>
-          <div className="mt-2 grid grid-cols-2 gap-1.5">
-            <BarTip tip="Focus" shortcut="F">
-              <BarButton
-                variant={actions.focused ? "default" : "outline"}
-                onClick={actions.onToggleFocus}
-              >
-                Focus
-              </BarButton>
-            </BarTip>
-            <BarButton onClick={actions.onToggleDoor}>
-              {actions.doorOpen ? "Close door" : "Open door"}
-            </BarButton>
-          </div>
-          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-            <BarButton
-              className={actions.onIsolateZone ? undefined : "col-span-2"}
-              onClick={actions.onIsolateRow}
-            >
-              Isolate row
-            </BarButton>
-            {actions.onIsolateZone && (
-              <BarButton onClick={actions.onIsolateZone}>
-                Isolate zone
-              </BarButton>
-            )}
+          <div className="mt-2">
+            <HudActions {...actions} />
           </div>
           <OpenLink
             to="/cabinets/$id"

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useDrawnCableWays } from "@/lib/ports-outlined"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFrame } from "@react-three/fiber"
 import * as THREE from "three"
 
@@ -7,11 +8,12 @@ import type { FloorTileCheck } from "@/lib/api"
 import type { LegendReporter } from "@/components/speed-scale"
 
 import { AirflowGlyphs } from "./airflow-glyphs"
-import { isCameraMoving } from "./camera-motion"
+import { isCameraMoving, seenDistance } from "./camera-motion"
 import { DeviceInstances } from "./device-instances"
 import { DeviceMesh } from "./device-mesh"
 import { SideStripMesh } from "./side-strip-mesh"
 import { RackRuler } from "./rack-ruler"
+import { SelectionOutline } from "./selection-outline"
 import type { PortLabelSource } from "@/lib/api"
 import { FaceLabel } from "./text-sprite"
 import { RackKitFar, RackKitShell } from "./rack-kit"
@@ -44,13 +46,15 @@ import type { DeviceLeds } from "@/lib/led-state"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import { stackModeLeds } from "@/lib/stacks"
 import { useStacksMode } from "@/lib/stacks-pref"
-import { useCableWaysFill, useCableWaysMode } from "@/lib/cable-ways-pref"
+import { useCableWaysFill } from "@/lib/cable-ways-pref"
 import { RackCableWays } from "./cable-ways-3d"
 import { pathwayFills } from "./way-geometry"
 import type { ScenePathway, Vec3 } from "./way-geometry"
 import { useBlanksShown } from "@/lib/blanks-pref"
 
 import type { ModelBudget } from "./rack-models"
+import { managerPlaceM } from "./rack-managers"
+import { RackManagers, useManagerModels } from "./rack-managers-3d"
 import {
   RackModelInstances,
   useDrawnModelDevices,
@@ -69,7 +73,6 @@ export const CHECK_COLOR: Record<string, string> = {
 
 const FRAME_COLOR = "#18181b"
 const FRAME_HOVER = "#3f3f46"
-const FRAME_SELECTED = "#0ea5e9"
 
 const WHITE = new THREE.Color("#ffffff")
 
@@ -80,23 +83,20 @@ function lighter(hex: string): string {
 }
 
 /**
- * A cabinet body's colour: the selection blue while it is selected - or
- * pointed at from the plan's rack table - else its Color by tint (#247), a
- * shade lighter under the pointer, else painted steel.
+ * A cabinet body's colour: its Color by tint (#247), a shade lighter under
+ * the pointer, else painted steel. Selected - or pointed at from the plan's
+ * rack table - it keeps it: an outline says so (selection-outline).
  */
 export function rackFrameColor({
   tint,
-  selected,
   hovered,
   base,
 }: {
   tint: string | null | undefined
-  selected: boolean
   hovered: boolean
   /** The rack's own colour (its Look); left out, painted steel. */
   base?: string | null
 }): string {
-  if (selected) return FRAME_SELECTED
   if (tint) return hovered ? lighter(tint) : tint
   if (base) return hovered ? lighter(base) : base
   return hovered ? FRAME_HOVER : FRAME_COLOR
@@ -119,8 +119,9 @@ export type ShellMode = "solid" | "cutaway" | "xray"
 export interface Sel {
   /** "tile": a tile drawn as massing (power, cooling, unlinked, Hidden) -
    * selected, its popover pinned by the plan. */
-  kind: "rack" | "cabinet" | "device" | "port" | "tile"
+  kind: "rack" | "cabinet" | "device" | "port" | "tile" | "manager"
   tileId: string
+  /** The device; for a cable manager its id in the view (rack-managers). */
   deviceId?: string
   /** Set when kind === "port": the clicked photo-port marker. */
   portName?: string
@@ -174,6 +175,9 @@ export function RackMesh({
   highlighted = false,
   leds: roomLeds,
   budget: roomBudget,
+  plate = true,
+  detailM,
+  onHover,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
@@ -227,6 +231,13 @@ export function RackMesh({
   /** The room's triangle budget (rack-model-draw); left out, the rack has
    * its own. */
   budget?: ModelBudget
+  /** Its name over its front. */
+  plate?: boolean
+  /** Nearer than this (m, to its surface) it is drawn in detail, unless it
+   * is the selected one: then as any. Left out, as near as any. */
+  detailM?: number
+  /** The pointer comes onto the rack, or leaves it. */
+  onHover?: (over: boolean) => void
 }) {
   const rack = tile.rack!
   const { width, depth, height } = rackFootprintM(rack)
@@ -285,8 +296,18 @@ export function RackMesh({
     // made every nav keypress cost 130–800 ms. Motion draws; settling
     // re-tiers. See camera-motion.ts.
     if (isCameraMoving()) return
-    const dist = camera.position.distanceTo(centre) - halfDiag
-    const next = tierFor(dist, tierRef.current)
+    const dist = seenDistance(
+      camera,
+      camera.position.distanceTo(centre) - halfDiag
+    )
+    let next = tierFor(dist, tierRef.current)
+    if (
+      next === "detail" &&
+      detailM != null &&
+      selection?.tileId !== tile.id &&
+      dist > (tierRef.current === "detail" ? detailM * 1.25 : detailM)
+    )
+      next = "mid"
     if (next !== tierRef.current) {
       tierRef.current = next
       setTier(next)
@@ -336,7 +357,6 @@ export function RackMesh({
   const look = rack.look ?? LEGACY_LOOK
   const frameColor = rackFrameColor({
     tint,
-    selected: rackSelected || highlighted,
     hovered: hovered && !ghosted,
     base: rack.look ? look.colour : null,
   })
@@ -425,6 +445,38 @@ export function RackMesh({
     skip: ghostIds,
     budget,
   })
+  const managerId =
+    selection?.kind === "manager" && selection.tileId === tile.id
+      ? (selection.deviceId ?? null)
+      : null
+  const { managers, draws: managerModels } = useManagerModels({
+    owner: tile.id,
+    rack,
+    depthM: depth,
+    centre: rackCentre,
+    rotY,
+    active: tier === "detail" && !dimmed,
+    skip: useCallback(
+      (id: string) => focusDeviceId != null && focusDeviceId !== id,
+      [focusDeviceId]
+    ),
+    budget,
+  })
+  // The units the blanking fill leaves alone: devices and managers.
+  const filled = useMemo(
+    () => [
+      ...positioned,
+      ...managers.map((m) => ({
+        position: rack.desc_units
+          ? rack.starting_unit + rack.u_height - m.u - m.h
+          : rack.starting_unit + m.u,
+        u_height: m.h,
+        face: m.rear ? ("rear" as const) : ("front" as const),
+        is_full_depth: false,
+      })),
+    ],
+    [positioned, managers, rack]
+  )
   // Their LEDs: the room's, else this rack's own request.
   const drawn = useDrawnModelDevices(budget)
   const ownLeds = useDeviceLeds(
@@ -440,7 +492,7 @@ export function RackMesh({
   )
   // Cable ways (cable-ways-3d): the viewer's choice, the fill overlay, and
   // what the kit draws of them (its managers, their covers, their fill).
-  const waysMode = useCableWaysMode()
+  const waysMode = useDrawnCableWays()
   const waysFill = useCableWaysFill()
   const pathways = rack.pathways ?? NO_PATHWAYS
   const fills = useMemo(
@@ -480,10 +532,12 @@ export function RackMesh({
       onPointerOver={(e) => {
         e.stopPropagation()
         setHovered(true)
+        onHover?.(true)
         document.body.style.cursor = "pointer"
       }}
       onPointerOut={() => {
         setHovered(false)
+        onHover?.(false)
         document.body.style.cursor = ""
       }}
     >
@@ -521,7 +575,7 @@ export function RackMesh({
             <BlankingFill
               rack={rack}
               look={look}
-              devices={positioned}
+              devices={filled}
               depth={depth}
             />
           )}
@@ -665,6 +719,37 @@ export function RackMesh({
           )}
         </group>
       )}
+      {!dimmed && tier !== "far" && (
+        <RackManagers
+          rack={rack}
+          depthM={depth}
+          managers={managers}
+          draws={managerModels}
+          fill={waysFill}
+          selectedId={managerId}
+          focusId={focusDeviceId}
+          interactive={tier === "detail"}
+          onSelect={(deviceId) =>
+            onSelect({ kind: "manager", tileId: tile.id, deviceId })
+          }
+          onZoomTo={(m) => {
+            const p = managerPlaceM(rack, m, depth)
+            const vp = deviceViewpoint(plan, tile, {
+              y: p.y,
+              h: p.h,
+              boxH: p.h,
+              dx: 0,
+              dz: p.z,
+              dd: 0,
+              mountedRear: m.rear,
+            })
+            onFlyTo(
+              new THREE.Vector3(...vp.target),
+              new THREE.Vector3(...vp.position)
+            )
+          }}
+        />
+      )}
       {!dimmed && (
         <RackCableWays
           rack={rack}
@@ -764,6 +849,9 @@ export function RackMesh({
             />
           )
         })}
+      {(rackSelected || highlighted) && !dimmed && (
+        <SelectionOutline w={width} h={height} d={depth} />
+      )}
       {beacon && !dimmed && (
         // raycast disabled - decoration must never steal the rack's clicks.
         <mesh position={[0, height + 0.03, 0]} raycast={() => null}>
@@ -777,7 +865,7 @@ export function RackMesh({
       )}
       {/* Rack name plate - flat on the front, above the top U, facing the
           aisle. Flat (not billboard) so neighbours don't overlap. */}
-      {!dimmed && (
+      {!dimmed && plate && (
         <FaceLabel
           text={tile.label || rack.name}
           heightM={0.11}

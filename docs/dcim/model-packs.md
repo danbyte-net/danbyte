@@ -103,7 +103,7 @@ A device is put together from its parts: the chassis, and each installed module 
 A port with a cable shows its plug, or its [transceiver](inventory.md#transceivers) and the cord. The cord has the color of the cable. Which part is drawn comes from the part number of the transceiver,
 the type of the port and the type of the cable. The parts are under [Pluggables](pluggables.md).
 
-**Pluggables** in the toolbar has **Show**, **Ghost** and **Hide**. Ghost makes them see-through, so that you can see the ports. The choice is kept in your browser.
+**Display → Pluggables** has **Show**, **Ghost** and **Hide**. Ghost makes them see-through, so that you can see the ports. The choice is kept in your browser.
 { #pluggables-show-ghost-hide }
 
 A dust cap or blank goes away when its port is in use.

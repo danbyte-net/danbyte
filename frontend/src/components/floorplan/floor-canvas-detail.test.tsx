@@ -286,32 +286,17 @@ describe("the detail level", () => {
     )
   })
 
-  it("draws a camera's cone only in focus or with coverage on", () => {
+  it("draws every camera's cone, unless they are turned off", () => {
     const withCam = [...tiles, camera]
-    expect(
-      draw(600, {
-        detail: "auto",
-        tiles: withCam,
-        showFov: true,
-      }).querySelectorAll("[data-fov]").length
-    ).toBe(0)
-    cleanup()
-    expect(
-      draw(600, {
-        detail: "auto",
-        tiles: withCam,
-        showFov: true,
-        selectedId: "cam",
-      }).querySelectorAll("[data-fov]").length
-    ).toBe(1)
-    cleanup()
-    expect(
-      draw(600, {
-        detail: "full",
-        tiles: withCam,
-        showFov: true,
-      }).querySelectorAll("[data-fov]").length
-    ).toBe(1)
+    for (const [detail, showFov, n] of [
+      ["auto", true, 1],
+      ["auto", false, 0],
+      ["full", true, 1],
+    ] as const) {
+      const c = draw(600, { detail, tiles: withCam, showFov })
+      expect(c.querySelectorAll("[data-fov]").length).toBe(n)
+      cleanup()
+    }
   })
 
   it("prints full names on paper whatever the canvas shows", () => {

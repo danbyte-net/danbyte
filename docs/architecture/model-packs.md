@@ -107,6 +107,14 @@ where the kit has its holes.
 
 The transceiver's part number is compared without case and without a `=` at the end. A cable without a part that fits shows nothing, because a wrong plug would be worse. APC never gets a flat cord.
 
+### Ports inside the body {#inside-ports}
+
+A camera's jack is behind its cover. `inside-ports.ts` finds such a port from the model's triangles: everything straight out of its opening runs into the body, and so does nearly everything beside a plug in it. A recessed jack or a cage
+looks straight out, so it keeps its plug. The answer is kept with the model, once for each open view.
+
+A port inside shows no plug and no mark. Its cable ends where it enters the body: `pass:cable:1` or another `pass:` hole at the back, else one at a side, else the point of the back behind the port. An open view that uncovers the port
+puts the plug in it, and the plug moves with its part.
+
 ### Views {#views}
 
 A view with parts that move ([format](../dcim/model-packs/format.md#views)) is `model_views.py` and `model_clips.py` on the server, and `view-motion.ts`, `part-rig.ts`, `part-motion.tsx` and `view-camera.ts` in `frontend/src/components/floorplan3d/`.
