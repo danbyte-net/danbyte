@@ -218,6 +218,8 @@ const OBJECT_ENDPOINTS: Partial<Record<BlueprintObjectType, string>> = {
   racktype: "/api/rack-types/",
   vlangroup: "/api/vlan-groups/",
   vrf: "/api/vrfs/",
+  traytype: "/api/tray-types/",
+  floorplan: "/api/floor-plans/?picker=1",
 }
 
 interface CatalogRow {
@@ -225,11 +227,17 @@ interface CatalogRow {
   name?: string
   model?: string
   manufacturer?: { name: string } | null
+  /** A floor plan's: the building it is a floor of, and "view" for a live
+   * view, which nothing can be put on. */
+  stack_name?: string | null
+  kind?: string
 }
 
 function rowLabel(r: CatalogRow): string {
   if (r.model)
     return r.manufacturer?.name ? `${r.manufacturer.name} ${r.model}` : r.model
+  if (r.stack_name && r.stack_name !== r.name)
+    return `${r.stack_name} · ${r.name}`
   return r.name ?? r.id
 }
 
@@ -976,6 +984,7 @@ function ObjectParameter({
   return (
     <CatalogParameter
       param={p}
+      site={p.object === "floorplan" ? site : null}
       help={help}
       value={value}
       onChange={onChange}
@@ -986,12 +995,15 @@ function ObjectParameter({
 
 function CatalogParameter({
   param: p,
+  site,
   help,
   value,
   onChange,
   error,
 }: {
   param: BlueprintParameter
+  /** Only what is at this site. */
+  site: string | null
   help: string
   value: string
   onChange: (v: string) => void
@@ -999,8 +1011,9 @@ function CatalogParameter({
 }) {
   const endpoint = p.object ? OBJECT_ENDPOINTS[p.object] : undefined
   const rows = useQuery({
-    queryKey: ["blueprint-object-options", p.object],
-    queryFn: () => apiAll<CatalogRow>(endpoint as string),
+    queryKey: ["blueprint-object-options", p.object, site],
+    queryFn: () =>
+      apiAll<CatalogRow>(`${endpoint}${site ? `&site=${site}` : ""}`),
     enabled: !!endpoint,
     staleTime: 5 * 60_000,
   })
@@ -1010,10 +1023,9 @@ function CatalogParameter({
       required
       value={value || null}
       onChange={(v) => onChange(v ?? "")}
-      options={(rows.data?.results ?? []).map((r) => ({
-        value: r.id,
-        label: rowLabel(r),
-      }))}
+      options={(rows.data?.results ?? [])
+        .filter((r) => p.object !== "floorplan" || r.kind !== "view")
+        .map((r) => ({ value: r.id, label: rowLabel(r) }))}
       placeholder="Choose…"
       hint={help || undefined}
       error={error}

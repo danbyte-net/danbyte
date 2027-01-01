@@ -7284,26 +7284,23 @@ class CableViewSet(TableListMixin, BulkEditMixin, TenantScopedViewSet):
         ``length`` when it is blank or was computed before; ``overwrite:
         true`` replaces a length a person entered. Body: ``{"floor_plan":
         id, "overwrite"?}``."""
-        from .cable_routing import PlanRouter, path_data, save_path, write_length
+        from .cable_routing import NoRoute, PlanRouter, auto_route, path_data
 
         cable = self.get_object()
         plan = self._route_plan(request, (request.data or {}).get("floor_plan"))
         if plan is None:
             return Response({"detail": "Unknown floor plan."}, status=400)
-
-        router = PlanRouter(plan)
-        ends = router.ends(cable)
-        if not ends["A"] or not ends["B"]:
-            return Response(
-                {"detail": "Both cable ends must terminate on a device placed "
-                           "on this plan."},
-                status=400,
-            )
-        route = router.route(cable)
-        if route is None:
+        try:
+            done = auto_route(plan, cable,
+                              overwrite=bool((request.data or {}).get("overwrite")))
+        except NoRoute as exc:
+            if exc.unplaced:
+                return Response({"detail": str(exc)}, status=400)
+            return Response({"reachable": False, "detail": str(exc)})
+        if done is None:
             # Both ends stand on one tile (a same-rack patch): no route is
             # needed. Leave the cable alone rather than write a bogus 0 m.
-            c = ends["A"][0]["tile"]
+            c = PlanRouter(plan).ends(cable)["A"][0]["tile"]
             centre = [c.x + c.width / 2, c.y + c.height / 2]
             return Response({
                 "reachable": True,
@@ -7314,24 +7311,15 @@ class CableViewSet(TableListMixin, BulkEditMixin, TenantScopedViewSet):
                 "length_m": None,
                 "length_set": False,
             })
-        if not route["reachable"]:
-            return Response({
-                "reachable": False,
-                "detail": "No tray path connects the two ends on this plan.",
-            })
-        overwrite = bool((request.data or {}).get("overwrite"))
-        with transaction.atomic():
-            path = save_path(plan, cable, route)
-            length_set = write_length(cable, route["length_mm"], replace=overwrite)
-        names = {str(t.pk): t.name for t in router.trays}
+        route = done["route"]
         return Response({
             "reachable": True,
             "points": route["legs"][0]["points"],
             "tray_ids": route["tray_order"],
-            "tray_names": [names[t] for t in route["tray_order"]],
+            "tray_names": [t.name for t in done["trays"]],
             "length_m": route["length_mm"] / 1000,
-            "length_set": length_set,
-            "path": path_data(path),
+            "length_set": done["length_set"],
+            "path": path_data(done["path"]),
         })
 
     @action(detail=True, methods=["get", "put"], url_path="routing")

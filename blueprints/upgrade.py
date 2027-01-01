@@ -44,7 +44,7 @@ from rest_framework.response import Response
 
 from core import trial
 
-from . import drift, engine, schema, teardown
+from . import drift, engine, floor, schema, teardown
 from . import includes as including
 from . import lookup as existing
 from . import parts as partlist
@@ -62,7 +62,7 @@ STATES = (NEW, CHANGED, CONFLICT, GONE, SAME)
 #: Ref fields an upgrade can point elsewhere on an object it already has,
 #: by the key of the create body.
 _REF_WRITES = {("device", "rack"): "rack_id", ("prefix", "vlan"): "vlan_id",
-               ("ip", "prefix"): "prefix_id"}
+               ("ip", "prefix"): "prefix_id", ("tray", "floor_plan"): "floor_plan_id"}
 
 #: The most row keys a request may tick.
 MAX_TICKS = 1000
@@ -244,8 +244,12 @@ def name_key(step: schema.Step) -> tuple | None:
     no name to know it by (a picked prefix, an unnamed VLAN)."""
     f = step.fields
     k = step.kind
-    if k in ("rack", "device"):
+    if k in ("rack", "device", "floor_plan"):
         n = f.get("name")
+    elif k == "tile":
+        n = f"{_dev(f['rack'])} {_dev(f['floor_plan'])}"
+    elif k == "tray":
+        n = f"{f['name']} {_dev(f['floor_plan'])}"
     elif k == "interface":
         n = f"{_dev(f.get('device'))} {f.get('name')}" if f.get("name") else None
     elif k == "vlan":
@@ -329,37 +333,89 @@ def match(steps, entries) -> dict[int, tuple[_Entry, str]]:
 def writable(kind: str, fname: str) -> bool:
     ftype = schema.KINDS[kind].get(fname, "")
     return (fname in engine._PLAIN[kind] or ftype.startswith("catalog:")
-            or (kind, fname) in _REF_WRITES)
+            or (kind, fname) in _REF_WRITES
+            # Written by _floor_body.
+            or kind == "tile" or (kind, fname) == ("cable", "floor_plan"))
 
 
-def _write_body(step, fields, made, lookup) -> dict:
-    """The PATCH body for ``fields`` of ``step``, keyed like a create body."""
+def _floor_body(step, fields, obj, body, ref) -> None:
+    """The rest of the body of a tile, a tray or a routed cable. ``ref``
+    finds the object a field of the step names, or None."""
+    f = step.fields
+    if step.kind == "cable":
+        if "floor_plan" in fields:
+            body["route_on"] = ref("floor_plan")
+        return
+    plan = ref("floor_plan") if "floor_plan" in fields else obj.floor_plan
+    if plan is None:
+        return
+    if step.kind == "tray":
+        if {"points", "floor_plan"} & set(fields):
+            floor.check_points(plan, body.get("points", obj.points))
+        if "tray_type" in fields:
+            from api import tray_types
+
+            # The new type fills in the rest: not over what the blueprint
+            # says, nor over what was changed by hand.
+            hand = tray_types.by_hand(obj)
+            for name in tray_types.FIELDS:
+                if f.get(name) is not None or name in hand:
+                    body.setdefault(name, getattr(obj, name))
+        return
+    rack = ref("rack") if "rack" in fields else obj.rack
+    if rack is None:
+        return
+    to = floor.tile_body(
+        plan, rack, *(f[n] if n in fields else getattr(obj, n) for n in ("x", "y")),
+        floor.FACES[f["faces"]] if "faces" in fields else obj.orientation)
+    if {"rack", "faces"} & set(fields):
+        body.update(to)
+    else:
+        body.update(x=to["x"], y=to["y"])
+    if "floor_plan" in fields:
+        body["floor_plan_id"] = str(plan.pk)
+    if "rack" in fields:
+        body.update(link_kind="rack", link_id=str(rack.pk))
+
+
+def _write_body(step, fields, made, lookup, obj) -> dict:
+    """The PATCH body for ``fields`` of ``step`` on ``obj``, keyed like a
+    create body."""
     kind = step.kind
     body: dict = {}
     errors: dict = {}
+
+    def ref(fname):
+        v = step.fields[fname]
+        if isinstance(v, dict):
+            found, msg = existing.find(lookup, schema.KINDS[kind][fname][4:], v["existing"])
+        else:
+            found = made.get(v)
+            msg = None if found is not None else f"{v} was not made (see its error)."
+        if msg:
+            errors[fname] = msg
+        return found
+
     for fname in fields:
         v = step.fields.get(fname)
         ftype = schema.KINDS[kind][fname]
         if fname in engine._PLAIN[kind]:
             body[engine._PLAIN[kind][fname]] = v
         elif ftype.startswith("catalog:"):
-            obj, msg = lookup.catalog(ftype[8:], v)
+            row, msg = lookup.catalog(ftype[8:], v)
             if msg:
                 errors[fname] = msg
             else:
-                body[engine._CATALOG_IDS[fname]] = str(obj.pk)
+                body[engine._CATALOG_IDS[fname]] = str(row.pk)
         elif (kind, fname) in _REF_WRITES:
-            if isinstance(v, dict):
-                obj, msg = existing.find(lookup, ftype[4:], v["existing"])
-            else:
-                obj = made.get(v)
-                msg = None if obj is not None else f"{v} was not made (see its error)."
-            if msg:
-                errors[fname] = msg
+            to = ref(fname)
+            if to is None:
                 continue
-            body[_REF_WRITES[(kind, fname)]] = str(obj.pk)
-            if kind == "device" and fname == "rack" and obj.location_id:
-                body["location_id"] = str(obj.location_id)
+            body[_REF_WRITES[(kind, fname)]] = str(to.pk)
+            if kind == "device" and fname == "rack" and to.location_id:
+                body["location_id"] = str(to.location_id)
+    if kind in ("tile", "tray", "cable"):
+        _floor_body(step, fields, obj, body, ref)
     if errors:
         raise ValidationError(errors)
     return body
@@ -380,10 +436,13 @@ def _update(request, kind, obj, data):
     except (PermissionDenied, Http404):
         raise PermissionDenied(
             f"You don't have permission to change {engine._name_of(kind, obj)}.") from None
+    plan = data.pop("route_on", None)
     ser = vs.get_serializer(target, data=data, partial=True)
     ser.is_valid(raise_exception=True)
     vs.perform_update(ser)
     vs._assert_write_in_site_scope(Response({"id": target.pk}), "change")
+    if plan is not None:
+        floor.route(plan, ser.instance)
     return ser.instance
 
 
@@ -604,7 +663,6 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
              state, result, overwrite, remove, values, commit):
     from audit.context import cause
     from auth_api import rbac
-    from auth_api.rbac import ViewableRows
 
     site, location = deployment.site, deployment.location
     started = timezone.now()
@@ -616,7 +674,7 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
     hand_edited = {id(e) for e in entries
                    if e.item.role == BlueprintDeploymentObject.CREATED and e.obj is not None
                    and edited_since(e, baseline)}
-    viewable = ViewableRows(request.user, tenant)
+    viewable = floor.Viewable(request.user, tenant)
     for label in {e.item.object_type for e in entries}:
         viewable.prime(label.split(".")[-1], [e.item.object_id for e in entries
                                               if e.item.object_type == label])
@@ -688,7 +746,8 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
             moved = False
             for obj in list(staying):
                 kind = getattr(obj._meta, "model_name", "")
-                kind = {"ipaddress": "ip"}.get(kind, kind)
+                kind = {"ipaddress": "ip", "floorplan": "floor_plan", "floorplantile": "tile",
+                        "floorplantray": "tray"}.get(kind, kind)
                 for parent in teardown._parents(kind, obj):
                     hit = by_obj.get((parent._meta.label_lower, parent.pk))
                     if hit is None or not hit[1]["removable"]:
@@ -725,6 +784,8 @@ def _execute(request, tenant, deployment, target, steps, entries, pairs, lookup,
             result.parts = partlist.parts_of(made_new)
             result.checks = partlist.rack_checks(request, tenant, made_new + changed_objs,
                                                  show_new_ids=commit)
+            result.checks += floor.checks(request, tenant, made_new + changed_objs,
+                                          show_new_ids=commit)
             if target.version == deployment.blueprint_version and not any(
                     r["state"] != SAME or r.get("remove") for r in rows) and \
                     _same_includes(deployment.includes, result.includes) and \
@@ -797,7 +858,7 @@ def _matched(request, step, e, how, made, lookup, old_lookup, old_made, viewable
     if not write:
         return row, obj
     try:
-        body = _write_body(step, write, made, lookup)
+        body = _write_body(step, write, made, lookup, obj)
         with transaction.atomic():
             obj = _update(request, step.kind, obj, body)
     except (ValidationError, PermissionDenied) as exc:

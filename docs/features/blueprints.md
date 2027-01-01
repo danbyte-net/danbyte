@@ -4,7 +4,7 @@ icon: lucide/drafting-compass
 
 # Blueprints
 
-A blueprint describes a set of racks, devices, cables, VLANs, prefixes and addresses, for example a branch office. You deploy it at a site, answer a few questions, and Danbyte makes all of it at once. Find blueprints under **Organization → Work → Blueprints**.
+A blueprint describes a set of racks, devices, cables, VLANs, prefixes, addresses, floor plans and cable trays, for example a branch office. You deploy it at a site, answer a few questions, and Danbyte makes all of it at once. Find blueprints under **Organization → Work → Blueprints**.
 
 | To | See |
 |---|---|
@@ -31,7 +31,7 @@ A blueprint describes a set of racks, devices, cables, VLANs, prefixes and addre
 
 A problem stands at the object it belongs to, and **Apply** waits until it is solved. When the object is there already, press **Adopt** to use it. Values that Danbyte picked, such as the next free prefix, are at the top, and you can type your own.
 
-**Checks** warns when a rack gets too full, too warm or too heavy, or uses too much power. **Parts** lists what you need to buy, and can be copied as CSV.
+**Checks** warns when a rack gets too full, too warm or too heavy, or uses too much power, and when it stands on top of something on a [floor plan](floor-plans.md). **Parts** lists what you need to buy, and can be copied as CSV.
 { #parts-and-checks }
 
 If something changed since the review, nothing is made and you see a new review.
@@ -65,7 +65,7 @@ Press **Stage as planned** in place of **Apply**. The deployment becomes a [plan
 Press **Remove deployment** and look at the review. Danbyte deletes what the deployment made and nobody changed. It keeps:
 
 - what was edited later, unless you tick it;
-- what has something else on it, such as a device that was put in the rack;
+- what has something else on it, such as a device that was put in the rack, or a wall that was drawn on the floor plan;
 - what was there before.
 
 !!! warning
@@ -83,6 +83,8 @@ The deployment stays on the list as **Removed**.
 | Remove | *deploy* on blueprints, and *delete* on each object |
 | Upgrade | the same as deploy, and *change* or *delete* on what changes or goes |
 | See deployments | *view* on blueprint deployments |
+
+A rack on a floor plan is a *floor plan tile*. Floor plans, tiles and cable trays each need their own *add*.
 
 To use a port on a device that exists, you also need *change* on that device. *Change* on blueprints doesn't include *deploy*. To let local IT deploy at their own site, give their group *deploy* on blueprints, limited to that site.
 

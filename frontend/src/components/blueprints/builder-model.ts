@@ -249,6 +249,21 @@ export function newEntry(
       return clean({ ref: next("net"), prefix: "", vlan: last("vlan") })
     case "ip":
       return clean({ address: "", prefix: last("prefix") })
+    case "floor_plan":
+      return { ref: next("plan"), name: "", grid_width: 24, grid_height: 16 }
+    case "tile":
+      return {
+        floor_plan: last("floor_plan") ?? "",
+        rack: last("rack") ?? "",
+        x: 1,
+        y: 1,
+      }
+    case "tray":
+      return {
+        floor_plan: last("floor_plan") ?? "",
+        name: "",
+        points: "1,1; 10,1",
+      }
     case "include": {
       const names = new Set(includeNames(objects, objects.length))
       let n = 1

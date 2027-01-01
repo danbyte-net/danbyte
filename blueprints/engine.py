@@ -31,7 +31,7 @@ from api.models import NumIdMixin
 from core import numbers, trial
 
 from . import adopt as adopting
-from . import allocate, schema
+from . import allocate, floor, schema
 from . import includes as including
 from . import lookup as existing
 from . import parts as partlist
@@ -101,6 +101,7 @@ def _catalogs():
         RackRole,
         RackType,
         Status,
+        TrayType,
         VLANGroup,
     )
 
@@ -117,6 +118,7 @@ def _catalogs():
         "iprole": (IPRole, "slug", "IP role"),
         "prefixrole": (PrefixRole, "slug", "prefix role"),
         "status": (Status, "slug", "status"),
+        "traytype": (TrayType, "name", "tray type"),
     }
 
 
@@ -214,6 +216,9 @@ def _viewset_for(kind):
     from api.viewsets import (
         CableViewSet,
         DeviceViewSet,
+        FloorPlanTileViewSet,
+        FloorPlanTrayViewSet,
+        FloorPlanViewSet,
         InterfaceViewSet,
         IPAddressViewSet,
         PrefixViewSet,
@@ -224,7 +229,8 @@ def _viewset_for(kind):
     return {
         "rack": RackViewSet, "device": DeviceViewSet, "interface": InterfaceViewSet,
         "cable": CableViewSet, "vlan": VLANViewSet, "prefix": PrefixViewSet,
-        "ip": IPAddressViewSet,
+        "ip": IPAddressViewSet, "floor_plan": FloorPlanViewSet,
+        "tile": FloorPlanTileViewSet, "tray": FloorPlanTrayViewSet,
     }[kind]
 
 
@@ -242,6 +248,7 @@ def _create(request, kind, payload, tenant):
     except PermissionDenied:
         raise PermissionDenied(
             f"You don't have permission to add {schema.KIND_LABELS[kind][1]}.") from None
+    plan = payload.pop("route_on", None)
     ser = vs.get_serializer(data=payload)
     ser.is_valid(raise_exception=True)
     if kind == "prefix":
@@ -254,6 +261,8 @@ def _create(request, kind, payload, tenant):
     vs.perform_create(ser)
     obj = ser.instance
     vs._assert_write_in_site_scope(Response({"id": obj.pk}), "add")
+    if plan is not None:
+        floor.route(plan, obj)
     return obj
 
 
@@ -384,6 +393,7 @@ def _kind_detail(kind, obj) -> list[list[str]]:
         add("To", ends[1])
         add("Cable type", obj.cable_type and obj.cable_type.name)
         add("Medium", obj.type)
+        add("Trays", ", ".join(obj.trays.order_by("name").values_list("name", flat=True)))
     elif kind == "vlan":
         add("VID", obj.vlan_id)
         add("Group", obj.group and obj.group.name)
@@ -393,6 +403,19 @@ def _kind_detail(kind, obj) -> list[list[str]]:
     elif kind == "ip":
         iface = obj.assigned_interface
         add("Interface", iface and f"{iface.device.name} {iface.name}")
+    elif kind == "floor_plan":
+        add("Size", f"{obj.grid_width} × {obj.grid_height} cells of {obj.cell_mm} mm")
+        add("Location", obj.location and obj.location.name)
+    elif kind == "tile":
+        add("Place", f"{obj.x:g}, {obj.y:g}")
+        add("Size", f"{obj.width:g} × {obj.height:g} cells")
+        add("Front faces", _upper_first(floor.facing(obj.orientation)))
+    elif kind == "tray":
+        add("Floor plan", obj.floor_plan.name)
+        add("Type", obj.tray_type and obj.tray_type.name)
+        add("Level", obj.get_level_display())
+        add("Lanes", ", ".join(x["name"] for x in obj.lane_set.lanes) if obj.lane_set_id
+            else None)
     return rows
 
 
@@ -405,6 +428,8 @@ def _name_of(kind, obj) -> str:
         return str(obj.cidr)
     if kind == "ip":
         return str(getattr(obj, "cidr", None) or obj.ip_address)
+    if kind == "tile":
+        return f"{obj.rack.name if obj.rack_id else obj.label or 'Tile'} on {obj.floor_plan.name}"
     return obj.name
 
 
@@ -414,6 +439,7 @@ _CATALOG_IDS = {
     "role": "role_id", "rack_type": "rack_type_id", "status": "status_id",
     "device_type": "device_type_id", "platform": "platform_id", "group": "group_id",
     "vrf": "vrf_id", "cable_type": "cable_type_id",
+    "tray_type": "tray_type_id",
 }
 _PLAIN = {
     "rack": {"name": "name", "u_height": "u_height", "facility_id": "facility_id",
@@ -427,6 +453,11 @@ _PLAIN = {
     "vlan": {"vid": "vlan_id", "name": "name", "description": "description"},
     "prefix": {"prefix": "cidr", "description": "description"},
     "ip": {"address": "ip_address", "dns_name": "dns_name", "description": "description"},
+    "floor_plan": {f: f for f in ("name", "grid_width", "grid_height", "cell_mm", "ceiling_mm",
+                                  "description")},
+    "tile": {},
+    "tray": {f: f for f in ("name", "points", "kind", "color", "level", "elevation_mm",
+                            "width_mm", "side_height_mm", "capacity", "description")},
 }
 
 
@@ -484,9 +515,9 @@ def _payload(step, made, lookup, site, location, run=None):
         run.pending.append(("change", "device", dev, line))
         return True
 
-    if kind in ("rack", "device", "vlan", "prefix"):
+    if kind in ("rack", "device", "vlan", "prefix", "floor_plan"):
         body["site_id"] = str(site.pk)
-    if kind in ("rack", "device", "prefix") and location is not None:
+    if kind in ("rack", "device", "prefix", "floor_plan") and location is not None:
         body["location_id"] = str(location.pk)
     if kind == "device" and f.get("rack"):
         rack = ref(f["rack"], "rack", "rack")
@@ -529,6 +560,28 @@ def _payload(step, made, lookup, site, location, run=None):
                 dev, port = names[end]
                 far = names[other]
                 changes(dev, f"{port} cabled to {far[0].name} {far[1]}")
+    if kind in ("tile", "tray", "cable") and f.get("floor_plan"):
+        plan = ref(f["floor_plan"], "floor_plan", "floor_plan")
+        rack = ref(f["rack"], "rack", "rack") if kind == "tile" else None
+        if plan is not None:
+            if kind == "cable":
+                body["route_on"] = plan
+            else:
+                body["floor_plan_id"] = str(plan.pk)
+            if kind == "tray":
+                floor.check_points(plan, f["points"])
+            if plan.pk not in run.created:
+                run.pending.append(("use", "floor_plan", plan,
+                                    f"{rack.name} placed on it" if rack is not None
+                                    else "Holds {made}" if kind == "tray"
+                                    else "{made} runs over its trays"))
+        if rack is not None:
+            body.update(link_kind="rack", link_id=str(rack.pk))
+            if plan is not None:
+                body.update(floor.tile_body(plan, rack, f["x"], f["y"],
+                                            floor.FACES[f.get("faces") or "up"]))
+            if rack.pk not in run.created:
+                run.pending.append(("use", "rack", rack, "Placed on a floor plan"))
     if kind == "ip":
         if f.get("from"):
             prefix = _pick_address(step, f, body, errors, made, lookup, run)
@@ -913,7 +966,9 @@ def _run(request, tenant, blueprint: Blueprint, site, location, raw_values, *, c
                 if result.ok:
                     # Before the rollback: the figures of the racks it fills.
                     result.checks = partlist.rack_checks(request, tenant, result.made,
-                                                      show_new_ids=commit)
+                                                         show_new_ids=commit)
+                    result.checks += floor.checks(request, tenant, result.made,
+                                                  show_new_ids=commit)
                     result.token = fresh + _outcome(state)
                     moved = commit and result.token != token
                 if not result.ok or not commit or moved:
@@ -1021,13 +1076,21 @@ def new_row(step) -> dict:
     return {"kind": step.kind, "ref": step.ref, "where": step.where,
             "include": schema.path_of(step),
             # An address's `prefix` is a ref, not its name.
-            "name": str(step.fields.get("name")
+            "name": str(step.fields.get("name") or _tile_name(step)
                         or (step.fields.get("address") if step.kind == "ip"
                             else step.fields.get("prefix"))
                         or step.fields.get("address")
                         or _upper_first(schema.KIND_LABELS[step.kind][0])),
             "detail": [], "errors": [], "id": None, "object_type": "",
             "role": "created", "notes": []}
+
+
+def _tile_name(step) -> str:
+    """The rack a tile names, as far as the text says it."""
+    rack = step.fields.get("rack") if step.kind == "tile" else None
+    if isinstance(rack, dict):
+        rack = None if schema._is_uuid(rack["existing"]) else rack["existing"]
+    return f"{rack} on a floor plan" if rack else ""
 
 
 def make_step(request, tenant, site, location, step, made, lookup, state, started, row,

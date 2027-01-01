@@ -25151,10 +25151,12 @@ export type BlueprintObjectType =
   | "racktype"
   | "vlangroup"
   | "vrf"
+  | "traytype"
   // Objects at the target site, not catalog rows.
   | "device"
   | "vlan"
   | "prefix"
+  | "floorplan"
 
 export interface BlueprintParameter {
   name: string
@@ -25286,6 +25288,8 @@ export interface BlueprintCheck extends TemplateCheck {
   summary: BlueprintSummary
   summary_text: string
   errors: BlueprintError[]
+  /** What doesn't stop it, such as a rack outside its floor plan. */
+  warnings?: BlueprintError[]
 }
 
 /** One object of a review or an apply. `id` is set only after apply. */
@@ -25373,7 +25377,8 @@ export interface BlueprintParts {
   cables: { type: string; length: string; length_unit: string; count: number }[]
 }
 
-export type BlueprintCheckKind = "space" | "power" | "cooling" | "weight"
+export type BlueprintCheckKind =
+  "space" | "power" | "cooling" | "weight" | "floor_plan"
 
 /** One physical check of a rack: a warning (apply still allowed) or a
  * note that figures are missing. A rack the caller can't view has no id,

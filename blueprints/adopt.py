@@ -12,7 +12,10 @@ The identity, per kind, from the create body the engine built:
 * interface - the name on its device;
 * VLAN - the VID in its group, else among the site's VLANs without a group;
 * prefix - the CIDR in its VRF, at the site or without a site;
-* IP address - the address in its prefix's VRF.
+* IP address - the address in its prefix's VRF;
+* floor plan - the name at the site, in the same location or site-wide;
+* tile - the rack on its floor plan;
+* cable tray - the name on its floor plan.
 
 Only a row the caller may view is ever adopted or offered.
 """
@@ -25,12 +28,23 @@ from django.db.models import Q
 #: kind → RBAC slug
 _SLUGS = {
     "rack": "rack", "device": "device", "interface": "interface", "vlan": "vlan",
-    "prefix": "prefix", "ip": "ipaddress",
+    "prefix": "prefix", "ip": "ipaddress", "floor_plan": "floorplan",
+    "tile": "floorplantile", "tray": "floorplantray",
 }
 
 
 def _candidates(kind, body, tenant, site):
-    from api.models import VLAN, Device, Interface, IPAddress, Prefix, Rack
+    from api.models import (
+        VLAN,
+        Device,
+        FloorPlan,
+        FloorPlanTile,
+        FloorPlanTray,
+        Interface,
+        IPAddress,
+        Prefix,
+        Rack,
+    )
 
     if kind == "rack":
         return Rack.objects.filter(site=site, name=body.get("name"))
@@ -58,6 +72,16 @@ def _candidates(kind, body, tenant, site):
         if prefix is None or not host:
             return None
         return IPAddress.objects.filter(tenant=tenant, vrf_id=prefix.vrf_id, ip_address=host)
+    if kind == "floor_plan":
+        return FloorPlan.objects.filter(tenant=tenant, site=site, kind="plan",
+                                        location_id=body.get("location_id"),
+                                        name=body.get("name"))
+    if kind == "tile":
+        return FloorPlanTile.objects.filter(floor_plan_id=body.get("floor_plan_id"),
+                                            rack_id=body.get("link_id"))
+    if kind == "tray":
+        return FloorPlanTray.objects.filter(floor_plan_id=body.get("floor_plan_id"),
+                                            name=body.get("name"))
     return None
 
 

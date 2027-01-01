@@ -63,7 +63,7 @@ from api.viewsets import (
 from auth_api.people_scope import current as people_now
 
 from . import capture as capture_mod
-from . import drift, engine, files, parts, schema, staging, teardown, upgrade, versions
+from . import drift, engine, files, floor, parts, schema, staging, teardown, upgrade, versions
 from . import includes as including
 from .models import (
     Blueprint,
@@ -403,8 +403,8 @@ class BlueprintViewSet(CatalogLocalityMixin, TenantScopedViewSet):
     )
     @action(detail=False, methods=["post"], url_path="check")
     def check(self, request):
-        """``{parameters, summary, summary_text, errors}`` for a body; nothing
-        is saved. The editor calls it as you type. With ``owning_site_id``
+        """``{parameters, summary, summary_text, errors, warnings}`` for a
+        body; nothing is saved. The editor calls it as you type. With ``owning_site_id``
         the includes are held to that scope, as saving a blueprint local to
         that site would."""
         data = request.data or {}
@@ -966,11 +966,9 @@ class BlueprintDeploymentSerializer(NumIdModelSerializer):
             return None
         from django.apps import apps as django_apps
 
-        from auth_api.rbac import ViewableRows
-
         request = self.context.get("request")
         rows = list(obj.items.all())
-        viewable = ViewableRows(request.user, _get_active_tenant(request))
+        viewable = floor.Viewable(request.user, _get_active_tenant(request))
         by_type: dict[str, list] = {}
         for r in rows:
             by_type.setdefault(r.object_type, []).append(r.object_id)

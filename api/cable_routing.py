@@ -29,6 +29,7 @@ from __future__ import annotations
 import math
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -1283,6 +1284,37 @@ def save_riser_route(plan, cable, res: dict) -> tuple:
     on ``plan`` and one on the far floor, each riding its own trays. Call
     inside a transaction. Returns the two rows."""
     return save_path(plan, cable, res["near"]), save_path(res["far_plan"], cable, res["far"])
+
+
+class NoRoute(Exception):
+    """Why a cable can't be routed over a plan's trays, as a sentence.
+    ``unplaced``: an end isn't on the plan at all."""
+
+    def __init__(self, reason: str, *, unplaced: bool = False):
+        super().__init__(reason)
+        self.unplaced = unplaced
+
+
+def auto_route(plan, cable, *, overwrite: bool = False) -> dict | None:
+    """Route ``cable`` the best way over the trays of ``plan`` and store it:
+    its path, its trays there and, where :func:`length_writable`, its length.
+    ``{"route", "path", "length_set", "trays"}``; None when both ends stand
+    on one tile, which needs no route. Raises :class:`NoRoute`."""
+    router = PlanRouter(plan)
+    ends = router.ends(cable)
+    if not ends["A"] or not ends["B"]:
+        raise NoRoute("Both cable ends must terminate on a device placed on this plan.",
+                      unplaced=True)
+    route = router.route(cable)
+    if route is None:
+        return None
+    if not route["reachable"]:
+        raise NoRoute("No tray path connects the two ends on this plan.")
+    with transaction.atomic():
+        path = save_path(plan, cable, route)
+        length_set = write_length(cable, route["length_mm"], replace=overwrite)
+    return {"route": route, "path": path, "length_set": length_set,
+            "trays": [router.tray_by_id[t] for t in route["tray_order"]]}
 
 
 def delete_path(plan, cable) -> bool:

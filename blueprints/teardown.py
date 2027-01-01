@@ -11,7 +11,8 @@ Review, then remove. The review sorts every object the deployment recorded:
 * **gone** - already deleted.
 
 Removing deletes the delete list in dependency order (cables, addresses,
-prefixes, interfaces, devices, VLANs, racks), each through its own viewset:
+prefixes, interfaces, devices, VLANs, trays, tiles, racks, floor plans), each
+through its own viewset:
 the type's ``delete`` permission, the row and site scope of its queryset,
 and its ``perform_destroy`` (a prefix hands its addresses to the prefix
 that still holds them). All or nothing. The deployment stays, marked
@@ -35,10 +36,12 @@ from django.http import Http404
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
+from . import floor
 from .models import Blueprint, BlueprintDeployment, BlueprintDeploymentObject
 
 #: Delete order: what hangs on something goes before it.
-ORDER = ["cable", "ip", "prefix", "interface", "device", "vlan", "rack"]
+ORDER = ["cable", "ip", "prefix", "interface", "device", "vlan", "tray", "tile", "rack",
+         "floor_plan"]
 
 #: Deployments recorded before 0.22 have no ``applied_at``: the newest object
 #: they made, plus this much for the run's own later touches, stands in.
@@ -166,6 +169,8 @@ def _gained(kind, obj, ours: set, started, baseline, viewable, since=None) -> li
         ips = (IPAddress.objects.filter(prefix=obj).exclude(pk__in=ours)
                .exclude(created_at__gte=started, created_at__lte=baseline))
         say(ips[:3], lambda ip: f"address {_ip_name(ip)}")
+    elif kind in ("floor_plan", "tray"):
+        out += floor.gained(kind, obj, ours)
     if hidden:
         out.append(HIDDEN)
     return out
@@ -195,7 +200,21 @@ def _parents(kind, obj) -> list:
         return [obj.rack] if obj.rack_id else []
     if kind == "prefix":
         return [obj.vlan] if obj.vlan_id else []
+    if kind == "tile":
+        return [obj.floor_plan, *([obj.rack] if obj.rack_id else [])]
+    if kind == "tray":
+        return [obj.floor_plan]
     return []
+
+
+def _stay_with(e, entries) -> list:
+    """What stays with a kept object although it could go: the place of a
+    rack this deployment made, and the trays a cable runs in."""
+    if e["kind"] == "rack" and e["role"] == BlueprintDeploymentObject.CREATED:
+        return [t["obj"] for t in entries
+                if t["kind"] == "tile" and t["obj"] is not None
+                and t["obj"].rack_id == e["obj"].pk]
+    return list(e["obj"].trays.all()) if e["kind"] == "cable" else []
 
 
 # ── Review ───────────────────────────────────────────────────────────────
@@ -227,7 +246,6 @@ def review(request, tenant, deployment: BlueprintDeployment, include=()) -> dict
     """What removing would delete and keep. ``include``: row ids of changed
     objects the person ticked to delete anyway."""
     from auth_api import rbac
-    from auth_api.rbac import ViewableRows
 
     check_gate(request, tenant, deployment)
     include = {str(i) for i in include}
@@ -237,7 +255,7 @@ def review(request, tenant, deployment: BlueprintDeployment, include=()) -> dict
     # When the run began; deployments before 0.22 only have created_at.
     started = deployment.started_at or deployment.created_at
     ours = {r.object_id for r in rows}
-    viewable = ViewableRows(request.user, tenant)
+    viewable = floor.Viewable(request.user, tenant)
     for label in {r.object_type for r in rows}:
         viewable.prime(label.split(".")[-1], [r.object_id for r in rows
                                               if r.object_type == label])
@@ -282,7 +300,7 @@ def review(request, tenant, deployment: BlueprintDeployment, include=()) -> dict
         for e in list(entries.values()):
             if e["bucket"] != "keep" or e["obj"] is None:
                 continue
-            for parent in _parents(e["kind"], e["obj"]):
+            for parent in [*_parents(e["kind"], e["obj"]), *_stay_with(e, entries.values())]:
                 p = by_obj.get((parent._meta.label_lower, parent.pk))
                 if p is None or p["bucket"] != "delete":
                     continue

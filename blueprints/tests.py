@@ -878,7 +878,8 @@ class DocExamplesTests(Base):
                 / "docs" / "features" / "blueprints" / "write.md").read_text()
         out = []
         for anchor in ("small-branch-office", "a-wiring-closet", "office-vlans-guest-network-optional",
-                       "access-closet-on-an-existing-core", "two-wiring-closets-on-one-floor"):
+                       "access-closet-on-an-existing-core", "two-wiring-closets-on-one-floor",
+                       "racks-and-a-tray-on-a-floor-plan"):
             section = text.split(f"{{#{anchor}}}\n", 1)[1].split("\n## ", 1)[0]
             out.append(re.search(r"```yaml\n(.*?)```", section, re.S).group(1))
         return out
@@ -967,6 +968,16 @@ class DocExamplesTests(Base):
         self._deploy(vlans, {"base": "40", "guest": False})
         self.assertFalse(VLAN.objects.filter(name="guest").exists())
         self.assertEqual(Prefix.objects.filter(cidr__startswith="10.40.").count(), 2)
+
+    def test_the_floor_plan_example_deploys(self):
+        from api.models import FloorPlan, TrayType
+
+        basket = TrayType.objects.create(tenant=self.tenant, name="Basket", width_mm=300)
+        self._deploy(self._examples()[5], {"tray": str(basket.pk)})
+        plan = FloorPlan.objects.get(name="Server room")
+        self.assertEqual(sorted(plan.tiles.values_list("rack__name", "x")), [
+            (f"Amsterdam-R0{n}", 0.5 + n * 1.5) for n in range(1, 5)])
+        self.assertEqual(plan.trays.get().width_mm, 300)
 
     def test_the_example_on_an_existing_core_deploys(self):
         closet = self._examples()[3]

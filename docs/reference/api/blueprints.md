@@ -11,7 +11,7 @@ The endpoints behind [blueprints](../../features/blueprints.md). Every field wit
 | Call | What it does |
 |---|---|
 | `/api/blueprints/` | `site`, `usable_at` and `global=1` filter by where it can be used |
-| `POST /api/blueprints/check/` | Checks a `body` without saving it |
+| `POST /api/blueprints/check/` | Checks a `body` without saving it. `errors` stop it, `warnings` don't: a rack or tray outside its floor plan, or two racks in one place |
 | `POST /api/blueprints/parse/`, `dump/` | YAML to values, and back |
 | `GET /api/blueprints/kinds/` | The fields of each kind |
 | `GET /api/blueprints/<id>/versions/` | Versions. `versions/diff/?from=&to=` compares two, `versions/<n>/restore/` brings one back |
@@ -27,7 +27,7 @@ The endpoints behind [blueprints](../../features/blueprints.md). Every field wit
 - When something changed, it answers 409 with `reason` and a new `plan`. Nothing was made.
 - `overrides` has your own values for those that were picked, by `where`. `adopt` is a list of `where`.
 - Each object has a `role`: `created`, `adopted`, `existing` or `changed`.
-- `checks` has `kind` (`space`, `power`, `cooling`, `weight`) and `level` (`warning` or `info`).
+- `checks` has `kind` (`space`, `power`, `cooling`, `weight`, `floor_plan`) and `level` (`warning` or `info`).
 
 ## Deployments
 

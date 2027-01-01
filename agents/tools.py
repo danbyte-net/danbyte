@@ -603,6 +603,9 @@ _BP_FIELD_KINDS = {
                       "(a device type's model, a VRF's name)",
     "ref:<kind>": "the `ref` of an earlier entry, or `{existing: <name>}` for one at "
                   "the site (`\"{{ core }}\"` from an object parameter)",
+    "one:<a>,<b>": "one of these words",
+    "points": "the corners of a tray in cells of its floor plan, as text: "
+              "`\"2,4; 10,4; 10,12\"`",
     "end": "`{device: <ref>, port: <name>, kind?: <port kind>}`, or "
            "`{existing: {device, port, kind?}}`",
     "iface": "`{device: <ref>, name: <interface>}`, or `{existing: {device, name}}`",
@@ -622,8 +625,8 @@ _BP_GOOD = [
     "never a site's name typed in, so the blueprint works at every site.",
     "Use `from` instead of a fixed prefix, address or VLAN ID, so a second deployment "
     "does not clash; a fixed value only when the person asked for one.",
-    "Use `existing` (or an `object` parameter of kind device, vlan or prefix) for "
-    "what the site already has: a core switch, a supernet.",
+    "Use `existing` (or an `object` parameter of kind device, vlan, prefix or "
+    "floorplan) for what the site already has: a core switch, a supernet.",
     "Give every entry a later one points at a `ref`; cables, prefixes and addresses "
     "point at refs, not names.",
     "Repeat with `count` and `{{ index }}`/`{{ index:02 }}`, make optional parts "
@@ -752,6 +755,8 @@ def _blueprint_check(ctx, body: str = "", site: str = "", **_kw) -> dict:
         "errors": [{"where": e.get("where"), "message": e.get("message"),
                     "line": _line_of(body, e)} for e in errors[:50]],
         "more_errors": max(0, len(errors) - 50),
+        "warnings": [f"{w.get('where')}: {w.get('message')}"
+                     for w in (found.get("warnings") or [])[:20]],
         "makes": found.get("summary_text") or "",
         "parameters": [p.get("name") for p in found.get("parameters") or []],
     }

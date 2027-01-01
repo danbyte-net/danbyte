@@ -177,6 +177,7 @@ const KIND_LABEL: Record<string, string> = {
   power: "Power",
   cooling: "Cooling",
   weight: "Weight",
+  floor_plan: "Floor plan",
 }
 
 /** Space, power, cooling and weight of the racks a deploy fills: one row
