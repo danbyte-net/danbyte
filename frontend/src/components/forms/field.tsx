@@ -17,6 +17,9 @@ export interface FieldProps {
   /** Optional explanation shown via an (i) info-icon popover beside the label.
    * Prefer this over cramming a clarification into the label in parentheses. */
   info?: ReactNode
+  /** Where the explanation opens (below by default): away from choices it
+   * would cover. */
+  infoSide?: "top" | "right" | "bottom" | "left"
   error?: string
   /** Mark the label. Field components forward their own `required` here - until
    * this existed, 111 `required` props across 82 files rendered NOTHING, so the
@@ -40,6 +43,7 @@ export function Field({
   label,
   hint,
   info,
+  infoSide,
   error,
   required,
   group = false,
@@ -126,7 +130,7 @@ export function Field({
               {caption}
             </Label>
           )}
-          {info && <InfoTip>{info}</InfoTip>}
+          {info && <InfoTip side={infoSide}>{info}</InfoTip>}
           {/* "A change to this value is already planned" - renders
               nothing unless a PendingFieldsProvider says so. */}
           <PendingFieldMark label={label} />

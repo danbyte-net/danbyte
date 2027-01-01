@@ -9,9 +9,11 @@ import {
   FormCombobox,
   FormSelect,
 } from "@/components/forms"
+import { PictureRows } from "@/components/cable-lay/picture-tip"
 import { SegmentedTabs } from "@/components/segmented-tabs"
 import { Input } from "@/components/ui/input"
 
+import { LAY_ROWS, TAKES_ROWS } from "./lane-pictures"
 import type { Lane, LaneKind, LaneLay } from "./tray-lanes"
 
 const LAYS: { value: LaneLay; label: string }[] = [
@@ -146,7 +148,12 @@ export function LaneFields({
           onChange={(v) => v && onPatch({ bundle_size: Number(v) })}
         />
       </div>
-      <Field label="Cables lie" group>
+      <Field
+        label="Cables lie"
+        info={<PictureRows rows={LAY_ROWS} />}
+        infoSide="top"
+        group
+      >
         <SegmentedTabs
           label="Cables lie"
           items={LAYS}
@@ -155,7 +162,17 @@ export function LaneFields({
         />
       </Field>
       <div className="grid grid-cols-2 gap-4">
-        <Field label="New cables" group>
+        <Field
+          label="Cables that go here"
+          infoSide="top"
+          info={
+            <PictureRows
+              rows={TAKES_ROWS}
+              note="Cables you moved by hand stay where you put them."
+            />
+          }
+          group
+        >
           <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1">
             {KINDS.map(({ kind, label }) => (
               <FormCheckbox
@@ -168,7 +185,7 @@ export function LaneFields({
           </div>
         </Field>
         <FormCombobox
-          label="New cables with the tag"
+          label="Cables with the tag"
           value={lane.tag ?? null}
           noneLabel="No tag"
           placeholder="No tag"

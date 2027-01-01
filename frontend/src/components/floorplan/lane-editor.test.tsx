@@ -295,6 +295,19 @@ describe("the lane editor", () => {
     expect(screen.getByRole("button", { name: "Load them again" })).toBeTruthy()
   })
 
+  it("explains the choices with pictures", async () => {
+    await open()
+    const field = screen.getByRole("group", { name: "Cables lie" })
+    fireEvent.pointerEnter(
+      within(field).getByRole("button", { name: "More information" }),
+      { pointerType: "mouse" }
+    )
+    const text = await screen.findByText("In a pile, not tied.")
+    expect(
+      text.closest("[data-slot=hover-card-content]")?.querySelectorAll("svg")
+    ).toHaveLength(3)
+  })
+
   it("only shows the lanes to who may not change trays", async () => {
     await open(false)
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()

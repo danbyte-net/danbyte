@@ -9,6 +9,7 @@ import { apiErrorToast } from "@/lib/api-toast"
 import { CableList } from "@/components/cable-lay/cable-list"
 import type { CableGroup, ListCable } from "@/components/cable-lay/cable-list"
 import { MoveMenu } from "@/components/cable-lay/move-menu"
+import { PictureRows, PictureTip } from "@/components/cable-lay/picture-tip"
 import { bundleName } from "@/components/cable-lay/places"
 import type { CableTarget, Section } from "@/components/cable-lay/places"
 import { SectionView } from "@/components/cable-lay/section-view"
@@ -67,6 +68,7 @@ import {
 } from "./lane-edit"
 import type { At, LaneDraft, Scope, TrayRun } from "./lane-edit"
 import { LaneFields, LaneInput, lengthError } from "./lane-fields"
+import { MOVE_ROWS, SCOPE_ROWS, START_ROWS } from "./lane-pictures"
 import { LaneRun } from "./lane-run"
 import { floorPlanContentsKey } from "./use-floor-plan-data"
 
@@ -482,6 +484,10 @@ function LaneEditor({
         <DialogTitle className="mr-auto truncate">Lanes of {name}</DialogTitle>
         {canEdit && (
           <>
+            <PictureTip
+              rows={START_ROWS}
+              note="Start from replaces the lanes you have, and cables moved by hand."
+            />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm">
@@ -595,7 +601,17 @@ function LaneEditor({
                 onChange={(id) => id && show(id)}
               />
               {canEdit && draft.lanes.length > 0 && (
-                <Field label="Changes apply to" group>
+                <Field
+                  label="Changes apply to"
+                  infoSide="left"
+                  info={
+                    <PictureRows
+                      rows={SCOPE_ROWS}
+                      note="For sizes, lanes you add or remove, and cables you move. A lane's name, how its cables lie and which go there are the same on the whole run."
+                    />
+                  }
+                  group
+                >
                   <SegmentedTabs
                     label="Changes apply to"
                     items={SCOPES}
@@ -784,6 +800,10 @@ function LaneEditor({
                   ? `${picked.size} chosen`
                   : `${count} ${count === 1 ? "cable" : "cables"} in ${draft.lanes.length ? lane.name : name}`
               }
+              info={
+                canEdit &&
+                draft.lanes.length > 0 && <PictureTip rows={MOVE_ROWS} />
+              }
               action={
                 canEdit &&
                 draft.lanes.length > 0 && (
@@ -865,9 +885,12 @@ function LaneEditor({
 function Head({
   title,
   scope,
+  info,
   action,
 }: {
   title: string
+  /** An (i) after the title. */
+  info?: React.ReactNode
   /** How far a change below goes, where that is not obvious. */
   scope?: string
   action?: React.ReactNode
@@ -875,6 +898,7 @@ function Head({
   return (
     <div className="flex h-7 items-center gap-2">
       <h3 className="truncate text-sm font-medium">{title}</h3>
+      {info}
       {scope && (
         <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">
           {scope}

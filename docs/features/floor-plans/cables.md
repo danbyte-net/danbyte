@@ -43,8 +43,10 @@ see the tray from its end with its cables, and the run above it.
 
 1. Choose **Start from** or **Add lane**. **Lanes of another run…** copies them.
 2. Drag the border between two lanes, or type a **Lane width**.
-3. Set how the cables lie and which **New cables** go into the lane by themselves.
+3. Set how the cables lie and which **Cables that go here** by themselves: by kind, or by tag.
 4. Press **Save**. The 3D room shows the lanes at once.
+
+The (i) beside a setting shows each choice as a small picture.
 
 | Cables lie | |
 |---|---|
