@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -8,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
@@ -29,6 +31,8 @@ import { bendLimit, cordKind, LOOP_SPAN_M } from "./cable-loops"
 import type { CordKind, LoopStore } from "./cable-loops"
 import { FOLLOW_OPACITY, RackLoops } from "./cable-loops-3d"
 import { CordFadeContext } from "./cord-fade"
+import { modelsLoading } from "./device-model"
+import { useEndsThere } from "./ends-there"
 import { portLocal } from "./cable-trace-3d"
 import { PLUG_REACH_M } from "./device-model-port-markers"
 import { GHOST_OPACITY } from "./port-plugs"
@@ -373,6 +377,13 @@ export function RackCableWays({
     cordRevs,
     cordRevs
   )
+  // The list of plugs comes first, then their models.
+  const queries = useQueryClient()
+  const plugsLoading = useCallback(
+    () =>
+      queries.isFetching({ queryKey: ["device-leds"] }) > 0 || modelsLoading(),
+    [queries]
+  )
   const selected = useWaySelected()
   const followed = useWayFollowed()
   const fade = useContext(CordFadeContext)
@@ -391,14 +402,32 @@ export function RackCableWays({
   // room asks for them, and draws its runs until the loops are there.
   const room = !rack.cords
   const patches = useRackCords(rack, looped)
+  // Laid once their plugs are there: they would jump when one comes later.
+  const ports = useMemo(() => {
+    const here = new Set(rack.devices.map((d) => d.id))
+    return [...patches, ...ways].flatMap((c) =>
+      c.ends.flatMap((e) =>
+        here.has(e.device) ? [`${e.device}|${e.port}`] : []
+      )
+    )
+  }, [rack.devices, patches, ways])
+  const ready = useEndsThere(
+    ports,
+    cords,
+    cordVersion,
+    lod === "cables" && mode !== "hide",
+    plugsLoading
+  )
   const hanging = useMemo(
     () =>
-      looped && toLocal ? rackCords(rack, patches, cords, toLocal) : NO_CORDS,
+      looped && ready && toLocal
+        ? rackCords(rack, patches, cords, toLocal)
+        : NO_CORDS,
     // `cordVersion` stands for what `cords` holds.
-    [looped, rack, patches, cords, cordVersion, toLocal]
+    [looped, ready, rack, patches, cords, cordVersion, toLocal]
   )
   const bounds = useMemo(() => loopBounds(rack), [rack])
-  const loops = useSettledLoops(rack.id, hanging, bounds, loopStore, room)
+  const loops = useSettledLoops(rack.id, hanging, bounds, loopStore)
   useEffect(() => {
     if (!loopStore) return
     loopStore.set(rack.id, new Map(loops.map((l) => [l.cableId, l])))
@@ -428,7 +457,7 @@ export function RackCableWays({
   }, [rack, pathways, lanes, cords, cordVersion, toLocal, lod, looped, patches])
   // Those through horizontal managers lie in order in their channels.
   const faces = useMemo(() => {
-    if (!toLay.length) return NO_FACES
+    if (!ready || !toLay.length) return NO_FACES
     const loose = new Set(hanging.map((c) => c.input.id))
     return facesToLay({
       rack,
@@ -437,19 +466,21 @@ export function RackCableWays({
       pathways,
       ways: toLay.filter((w) => !loose.has(w.way.cable_id)),
     })
-  }, [rack, pathways, toLay, hanging, bounds])
+  }, [ready, rack, pathways, toLay, hanging, bounds])
   const laid = useLaidWays(faces)
   const everyWay = useMemo(() => {
+    if (!ready && !room) return []
     if (!faces.length) return squaredWays
     const waits = new Set(faces.flatMap((f) => f.plugs.map((p) => p.id)))
     return squaredWays.flatMap((d) => {
       if (!waits.has(d.way.id)) return [d]
       // Not drawn until it is laid: its squared run cuts through the metal.
-      if (!laid) return []
+      // A room had that one before the rack came near, and keeps it.
+      if (!laid) return room ? [d] : []
       const l = laid.get(d.way.id)
       return [l ? { ...d, laid: true, run: { ...d.run, points: l.points } } : d]
     })
-  }, [faces, laid, squaredWays])
+  }, [ready, room, faces, laid, squaredWays])
   useEffect(() => {
     if (!loopStore) return
     loopStore.setLaid(
@@ -470,7 +501,7 @@ export function RackCableWays({
   // The tails no drawn way continues end in a taper (the rack view).
   const tails = ctx?.tails ?? false
   const tapers = useMemo(() => {
-    if (!tails || !cords || !toLocal) return []
+    if (!ready || !tails || !cords || !toLocal) return []
     const used = new Set<string>()
     if (mode !== "hide")
       for (const d of drawn)
@@ -479,7 +510,7 @@ export function RackCableWays({
       for (const e of l.cord.ends) used.add(`${e.device}|${e.port}`)
     return tailTapers(rack, cords, used, toLocal)
     // `cordVersion` stands for what `cords` holds.
-  }, [tails, cords, cordVersion, toLocal, mode, drawn, loops, rack])
+  }, [ready, tails, cords, cordVersion, toLocal, mode, drawn, loops, rack])
 
   // A lit cable fades the others, and the plugs at their ends with them.
   useEffect(() => {

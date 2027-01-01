@@ -170,6 +170,7 @@ export function RackMesh({
   portLabelSource = "",
   portLabelColor = "#ffffff",
   engaged: engagedProp = false,
+  plugsFirst = false,
   markReserved = false,
   tint = null,
   highlighted = false,
@@ -216,6 +217,9 @@ export function RackMesh({
   /** The rack is what the view is about (one rack on its page): resolve
    * its ports and poll their live state without waiting to be selected. */
   engaged?: boolean
+  /** Draw the devices with cables in full from the start: their plugs say
+   * where the cables begin, which would else move when one comes closer. */
+  plugsFirst?: boolean
   /** Draw ports held for a cable amber, as the 2D faceplate does. */
   markReserved?: boolean
   /** The plan's Color by colour for this rack (#247): the cabinet's body
@@ -434,6 +438,18 @@ export function RackMesh({
   )
   const rackCentre = useMemo(() => [cx, cz] as const, [cx, cz])
   const budget = useModelBudget(roomBudget)
+  const waysMode = useDrawnCableWays()
+  const cabled = useMemo(
+    () =>
+      plugsFirst && waysMode !== "hide"
+        ? new Set(
+            [...(rack.cords ?? []), ...(rack.ways ?? [])].flatMap((c) =>
+              c.ends.map((e) => e.device)
+            )
+          )
+        : null,
+    [plugsFirst, waysMode, rack.cords, rack.ways]
+  )
   const models = useRackModels({
     owner: tile.id,
     rack,
@@ -443,6 +459,7 @@ export function RackMesh({
     rotY,
     active: tier === "detail" && !dimmed,
     skip: ghostIds,
+    full: cabled,
     budget,
   })
   const managerId =
@@ -492,7 +509,6 @@ export function RackMesh({
   )
   // Cable ways (cable-ways-3d): the viewer's choice, the fill overlay, and
   // what the kit draws of them (its managers, their covers, their fill).
-  const waysMode = useDrawnCableWays()
   const waysFill = useCableWaysFill()
   const pathways = rack.pathways ?? NO_PATHWAYS
   const fills = useMemo(

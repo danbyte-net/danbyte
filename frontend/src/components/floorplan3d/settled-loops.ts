@@ -14,9 +14,8 @@ import type { SceneRack } from "./world"
 
 /**
  * A rack's cords as loops, worked out in the worker (loop-queue) and kept
- * by the view (LoopStore). Until it answers, the rack's own view shows them
- * as they are placed; a room (`wait`) shows none, and goes on drawing the
- * cables its own way.
+ * by the view (LoopStore). Until it answers they are not there, so none is
+ * seen to move into place; a room goes on drawing the cables its own way.
  */
 
 /** A cord to hang: its ends, and how it is drawn. */
@@ -25,7 +24,7 @@ export interface RackCord {
   tube: Omit<LoopTube, "points">
 }
 
-/** A room waits until the ports stop arriving (ms). */
+/** It waits until the ports stop arriving (ms). */
 const QUIET_MS = 150
 
 const r = (v: number) => Math.round(v * 1e5)
@@ -49,8 +48,7 @@ export function useSettledLoops(
   rackId: string,
   cords: readonly RackCord[],
   { side, door }: SettleBounds,
-  store: LoopStore | null,
-  wait = false
+  store: LoopStore | null
 ): readonly LoopTube[] {
   const signs = useMemo(
     () => new Map(cords.map((c) => [c.input.id, signature(c)])),
@@ -86,23 +84,12 @@ export function useSettledLoops(
         setAnswer(next)
       })
     }
-    const timer = wait ? window.setTimeout(ask, QUIET_MS) : 0
-    if (!wait) ask()
+    const timer = window.setTimeout(ask, QUIET_MS)
     return () => {
       window.clearTimeout(timer)
       stop()
     }
-  }, [view, key, done, side, door, store, rackId, wait])
-  const placed = useMemo(
-    () =>
-      wait || done
-        ? null
-        : placeLoops(
-            view.cords.map((c) => c.input),
-            LOOP_SEGMENTS
-          ),
-    [view, wait, done]
-  )
+  }, [view, key, done, side, door, store, rackId])
   return useMemo(() => {
     const last = kept ?? answer
     return view.cords.flatMap(({ input: { id }, tube }) => {
@@ -110,10 +97,10 @@ export function useSettledLoops(
       const points: LoopPoints | undefined =
         last?.signs.get(id) === view.signs.get(id)
           ? last?.points.get(id)
-          : placed?.get(id)
+          : undefined
       return points ? [{ ...tube, points }] : []
     })
-  }, [view, kept, answer, placed])
+  }, [view, kept, answer])
 }
 
 /** The cables between two ports of a rack: its own view has them with the

@@ -190,6 +190,8 @@ export interface ModelSlot {
   /** Drawn in full or not at all: a model without a far copy whose holder
    * has a cheap stand-in. */
   fullOnly?: boolean
+  /** Wants its full model at any size on screen; the budget still decides. */
+  alwaysFull?: boolean
   /** The box its model is fitted into (m); an axis left out is free. */
   target: { w?: number; h?: number; d?: number }
   /** Where the fitted model (its upright size, m, and its origin) stands
@@ -214,6 +216,7 @@ export function useRackModels({
   rotY,
   active,
   skip,
+  full,
   budget,
 }: {
   /** The rack's tile id: its share of the budget. */
@@ -226,6 +229,8 @@ export function useRackModels({
   active: boolean
   /** Devices that keep their box (focus-ghosted). */
   skip?: ReadonlySet<string> | null
+  /** Devices in full from any distance, as far as the budget goes. */
+  full?: ReadonlySet<string> | null
   /** The room's budget (else context, else the rack's own). */
   budget?: ModelBudget | null
 }): ReadonlyMap<string, RackModelDraw> {
@@ -251,6 +256,7 @@ export function useRackModels({
               return {
                 id: d.id,
                 model: d.model!,
+                alwaysFull: full?.has(d.id),
                 sphere: new THREE.Sphere(
                   new THREE.Vector3(x, y, z),
                   Math.hypot(target.w, b.h, b.dd) / 2
@@ -263,7 +269,7 @@ export function useRackModels({
               }
             })
         : [],
-    [active, devices, skip, rack, rackDepthM, centre, rotY]
+    [active, devices, skip, full, rack, rackDepthM, centre, rotY]
   )
   return useSlotModels({ owner, slots, budget })
 }
@@ -326,6 +332,7 @@ export function useSlotModels({
       const cur = levelsRef.current.get(d.id) ?? "box"
       let next = wantedRackLevel(px, cur)
       if (d.fullOnly && next === "far") next = "box"
+      if (d.alwaysFull) next = "full"
       const inView = _frustum.intersectsSphere(sphere)
       // The budget ranks by these: it hears again when a device comes
       // into view or leaves it, or grows or shrinks by a fifth - not on

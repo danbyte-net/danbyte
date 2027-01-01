@@ -253,14 +253,13 @@ describe("the settled loops of a view", () => {
   async function view(
     first: RackCord[],
     {
-      wait = false,
       store = new LoopStore(),
       rack = "r",
-    }: { wait?: boolean; store?: LoopStore; rack?: string } = {}
+    }: { store?: LoopStore; rack?: string } = {}
   ) {
     let now: readonly LoopTube[] = []
     const View = ({ cords }: { cords: RackCord[] }) => {
-      now = useSettledLoops(rack, cords, BOUNDS, store, wait)
+      now = useSettledLoops(rack, cords, BOUNDS, store)
       return null
     }
     const root = createRoot(document.createElement("div"))
@@ -270,6 +269,8 @@ describe("the settled loops of a view", () => {
     await show(first)
     return { show, now: () => now, points: () => now.map((t) => t.points) }
   }
+  /** The ports have stopped arriving: now it asks. */
+  const quiet = () => act(async () => void vi.advanceTimersByTime(200))
   const answer = (n: number) => act(async () => jobs[n].answer())
   const asPlaced = (cords: LoopInput[]) => placed(cords).map((t) => t.points)
   const near = (a: LoopPoints[], b: LoopPoints[]) => {
@@ -281,9 +282,10 @@ describe("the settled loops of a view", () => {
     )
   }
 
-  it("shows the placed loops, then the settled ones once", async () => {
+  it("shows nothing, then the settled loops once", async () => {
     const v = await view(hang(patch()))
-    expect(v.points()).toEqual(asPlaced(patch()))
+    await quiet()
+    expect(v.now()).toHaveLength(0)
     await answer(0)
     near(v.points(), settled(placed(patch())))
     const was = v.now()
@@ -293,26 +295,30 @@ describe("the settled loops of a view", () => {
     expect(v.now()).toBe(was)
   })
 
-  it("keeps the placed loops when no worker answers", async () => {
+  it("shows the loops as placed when no worker answers", async () => {
     const v = await view(hang(patch()))
+    await quiet()
     await act(async () => jobs[0].fail())
     expect(v.points()).toEqual(asPlaced(patch()))
   })
 
   it("keeps the others where they were while a new cord settles", async () => {
     const v = await view(hang(patch(30)))
+    await quiet()
     await answer(0)
     const was = v.points()
     await v.show(hang(patch(31)))
-    expect(v.points().slice(0, 30)).toEqual(was)
+    expect(v.points()).toEqual(was)
+    await quiet()
+    await answer(1)
     expect(v.points()).toHaveLength(31)
   })
 
-  it("draws none in a room until they are settled, and asks once the ports are in", async () => {
-    const v = await view(hang(patch(10)), { wait: true })
+  it("asks once, when the ports are in", async () => {
+    const v = await view(hang(patch(10)))
     await v.show(hang(patch(30)))
     expect([v.now().length, jobs.length]).toEqual([0, 0])
-    await act(async () => vi.advanceTimersByTime(200))
+    await quiet()
     expect(jobs.map((j) => j.job.cords.length)).toEqual([30])
     await answer(0)
     expect(v.now()).toHaveLength(30)
@@ -322,6 +328,7 @@ describe("the settled loops of a view", () => {
     const store = new LoopStore()
     const a = await view(hang(patch(5)), { store, rack: "a" })
     const b = await view(hang(patch(6)), { store, rack: "b" })
+    await quiet()
     expect([started, jobs.length]).toEqual([1, 1])
     await answer(0)
     await answer(1)
@@ -330,8 +337,8 @@ describe("the settled loops of a view", () => {
 
   it("remembers a rack until it is far away", async () => {
     const store = new LoopStore()
-    const v = await view(hang(patch(5)), { store, wait: true })
-    await act(async () => vi.advanceTimersByTime(200))
+    const v = await view(hang(patch(5)), { store })
+    await quiet()
     await answer(0)
     const was = v.points()
     await v.show([])
@@ -340,7 +347,7 @@ describe("the settled loops of a view", () => {
     expect(v.points()).toEqual(was)
     await v.show([])
     store.forget("r")
-    const again = await view(hang(patch(5)), { store, wait: true })
+    const again = await view(hang(patch(5)), { store })
     expect(again.now()).toHaveLength(0)
   })
 })
