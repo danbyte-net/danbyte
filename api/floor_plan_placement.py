@@ -33,6 +33,7 @@ from .models import (
     Rack,
 )
 from .natural import natural
+from .real_size import size_mm
 
 #: kind → (model, RBAC slug, the tile's link field)
 PLACEABLE = {
@@ -158,8 +159,7 @@ def placeable(plan, user, tenant, *, q="", kinds=None, near_room=None,
         qs = qs.annotate(
             rank=Case(*whens, default=Value(2), output_field=IntegerField())
         ).select_related("room", "location", "status", "role")
-        if kind == "device":
-            qs = qs.select_related("device_type")
+        qs = qs.select_related(f"{kind}_type")
         for obj in qs.order_by(*here_first, "rank", natural("name"), "pk")[:limit]:
             rows.append((kind, link, obj))
     rows.sort(key=lambda r: (
@@ -227,9 +227,9 @@ def placeable(plan, user, tenant, *, q="", kinds=None, near_room=None,
             "status": _ref(obj.status, "name", "color"),
             "role": _ref(obj.role, "name", "color", "icon", "default_mount", "has_fov"),
             "photo": photos.get((kind, obj.pk)),
-            # A device's measured size (its own, else its type's): a free
-            # plan places it at its true footprint.
-            "size_mm": obj.size_mm if kind == "device" else None,
+            # Its real size (its own, else its type's): racks and cabinets are
+            # placed at it, devices on a free plan.
+            "size_mm": size_mm(kind, obj),
             # Its lenses and joints (api.cameras): a camera shows what it
             # sees as soon as it is dropped.
             "camera": camera_of(obj) if kind == "device" else None,

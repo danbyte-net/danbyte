@@ -37,6 +37,7 @@ from customization.models import (
 )
 from routing.models import RoutingKeychain
 from . import raised_floor_geometry as rfg
+from .real_size import size_mm
 from .rooms import reconcile_room
 from .dcim_choices import PLUGGABLE_INTERFACE_TYPES
 from .key_exchange import BY_KEY as KEY_EXCHANGES
@@ -14325,10 +14326,14 @@ class FloorPlanDrawingCalibrationSerializer(serializers.Serializer):
 
 
 def tile_on_grid(t) -> bool:
-    """Whether a tile sits as a grid plan needs it: whole cells, a quarter
-    turn."""
-    return all(float(v).is_integer() for v in (t.x, t.y, t.width, t.height)) \
-        and t.orientation % 90 == 0
+    """Whether a tile sits as a grid plan needs it: a quarter turn and whole
+    cells, which a rack or cabinet need not keep to."""
+    from .real_size import stands_anywhere
+
+    return t.orientation % 90 == 0 and (
+        stands_anywhere(t)
+        or all(float(v).is_integer() for v in (t.x, t.y, t.width, t.height))
+    )
 
 
 def _plan_of(serializer, attrs):
@@ -14542,12 +14547,12 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
                 {"id": tag.pk, "name": tag.name, "slug": tag.slug, "color": tag.color}
                 for tag in target.tags.all()
             ]
-            # A device's measured size (its own, else its type's): what the
-            # editor's "Fit to size" resizes the tile to.
+            # Its real size (its own, else its type's): what the plan places
+            # it at and "Fit to size" resizes the tile to.
+            out["size_mm"] = size_mm(obj.link_kind, target)
             if obj.link_kind == "device":
                 from .cameras import camera_of
 
-                out["size_mm"] = target.size_mm
                 # Its lenses and joints (api.cameras), null when it has none.
                 out["camera"] = camera_of(target)
         return out
@@ -14577,7 +14582,6 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
             raise serializers.ValidationError(
                 {"tile_type_id": "Set exactly one of tile_type_id / role_type_id."}
             )
-        self._check_geometry(attrs)
         self._check_riser(attrs)
 
         # A tile's own kind sent with no id keeps its link: the editor saves
@@ -14650,6 +14654,7 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
                 raise serializers.ValidationError(
                     {"tile_type_id": "Pick a tile type or role, or link the tile to an object."}
                 )
+        self._check_geometry(attrs)
         self._check_mounting(attrs)
         self._check_aim(attrs)
         return attrs
@@ -14850,18 +14855,24 @@ class FloorPlanTileSerializer(NumIdModelSerializer):
 
     def _check_geometry(self, attrs):
         """A grid plan holds whole cells at quarter turns; a free plan any
-        position, size and whole-degree angle (kept to 3 decimals)."""
+        position, size and whole-degree angle (kept to 3 decimals). A rack or
+        cabinet stands at its real size on a grid plan too, so it takes any
+        place and size there. A value the tile has already may be sent back."""
         plan = _plan_of(self, attrs)
         free = plan is not None and plan.layout_mode == "free"
+        real = any(
+            attrs.get(f, getattr(self.instance, f, None)) is not None
+            for f in ("rack", "cabinet")
+        )
         for key in ("x", "y", "width", "height"):
             if key not in attrs:
                 continue
             v = attrs[key]
             if not math.isfinite(v):
                 raise serializers.ValidationError({key: "A finite number."})
-            if free:
+            if free or real:
                 attrs[key] = _r3(v)
-            elif not float(v).is_integer():
+            elif not float(v).is_integer() and v != getattr(self.instance, key, None):
                 raise serializers.ValidationError({key: "Whole cells on a grid plan."})
         if "orientation" in attrs and not free and attrs["orientation"] % 90:
             raise serializers.ValidationError(

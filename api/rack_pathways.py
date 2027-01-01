@@ -449,11 +449,11 @@ class Frame:
     @classmethod
     def of_rack(cls, rack) -> Frame:
         from .rack_look import resolve
+        from .real_size import outer_mm
 
         look = resolve(rack)
-        rt = rack.rack_type if rack.rack_type_id else None
-        width = rack.outer_width_mm or (rt.outer_width_mm if rt else None)
-        depth = rack.outer_depth_mm or (rt.outer_depth_mm if rt else None)
+        width = outer_mm(rack, "outer_width_mm")
+        depth = outer_mm(rack, "outer_depth_mm")
         return cls(frame=look["frame"], kit=look["kit"], top=look["top"], base=look["base"],
                    side_panels=look["side_panels"], start=rack.starting_unit,
                    units=rack.u_height, width_mm=width, depth_mm=depth,
