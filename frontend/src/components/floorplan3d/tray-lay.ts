@@ -369,7 +369,9 @@ export interface Strap {
   at: V3
   /** The way the bundle runs. */
   u: Pt
-  radius: number
+  /** The cables it holds, seen from `at`: to the left of the way, up, and
+   * their radius. */
+  cables: [number, number, number][]
 }
 
 export interface TraySize {
@@ -728,8 +730,7 @@ function laidSection(
   return out
 }
 
-/** The bands round a tray's bundles, each where cables of it pass, as wide
- * as they need. */
+/** The bands round a tray's bundles, each round the cables that pass there. */
 function strapsOf(
   tray: LayTray,
   index: number,
@@ -759,15 +760,13 @@ function strapsOf(
         const s = (k + 0.5) * (len(way) / n)
         const on = mine.filter((h) => h.lo < s - 0.05 && h.hi > s + 0.05)
         if (on.length < 2) continue
-        const radius = Math.max(
-          ...on.map((h) => Math.hypot(h.at[0] - x, h.at[1] - y) + h.r)
-        )
-        const p = along(
-          along(a, u, s),
-          leftOf(u),
-          (x - width / 2) * (reversed ? -1 : 1)
-        )
-        out.push({ at: [p[0], tray.floor + y, p[1]], u, radius })
+        const turn = reversed ? -1 : 1
+        const p = along(along(a, u, s), leftOf(u), (x - width / 2) * turn)
+        out.push({
+          at: [p[0], tray.floor + y, p[1]],
+          u,
+          cables: on.map((h) => [(h.at[0] - x) * turn, h.at[1] - y, h.r]),
+        })
       }
     }
   }

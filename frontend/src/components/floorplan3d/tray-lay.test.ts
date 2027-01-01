@@ -470,7 +470,12 @@ describe("a tray with lanes", () => {
     expect(straps.length).toBeGreaterThan(3)
     for (const s of straps) {
       expect(s.at[2]).toBeCloseTo((back ? 1 : -1) * (0.15 - 0.0135), 5)
-      expect(s.radius).toBeCloseTo(0.0035 + 0.00305, 4)
+      // Both cables, each on its own side of the middle.
+      const across = s.cables.map((q) => q[0])
+      expect(Math.min(...across)).toBeCloseTo(-0.0035, 5)
+      expect(Math.max(...across)).toBeCloseTo(0.0035, 5)
+      expect(Math.sign(s.cables[0][0])).toBe(back ? 1 : -1)
+      expect(s.cables[0][2]).toBeCloseTo(0.00305, 5)
     }
   })
 })
