@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { Cable, Pin } from "lucide-react"
 import { Fragment, useMemo, useRef, useState } from "react"
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react"
@@ -22,7 +23,11 @@ import {
   whereText,
 } from "@/lib/rack-pathways"
 import type { ElevationFace, PathwayForm } from "@/lib/rack-pathways"
-import { pathwayFills } from "@/components/floorplan3d/way-geometry"
+import {
+  pathwayFills,
+  pathwayLoads,
+} from "@/components/floorplan3d/way-geometry"
+import { FillBadge } from "@/components/fill-badge"
 import type { SceneRack } from "@/components/floorplan3d/world"
 import { SourceBadge } from "@/components/columns/rack-pathway-columns"
 import { Badge } from "@/components/ui/badge"
@@ -410,6 +415,90 @@ function facesMeet(a: string, b: string): boolean {
   return a === b || a === "full" || b === "full" || !a || !b
 }
 
+/** Where a rack's horizontal managers are drawn, and their drag to other
+ * units. */
+interface ManagerDragProps {
+  face: ElevationFace
+  items: readonly ResolvedPathway[]
+  units: number[]
+  rowHeight: number
+  descUnits: boolean
+  first: number
+  last: number
+  /** The units devices take on this face. */
+  taken: Set<number>
+  rackId: string
+  gridRef: React.RefObject<HTMLDivElement | null>
+}
+
+function useManagerDrag({
+  face,
+  items,
+  units,
+  rowHeight,
+  descUnits,
+  first,
+  last,
+  taken,
+  rackId,
+  gridRef,
+}: ManagerDragProps) {
+  const rights = usePathwayRights("rack")
+  const move = usePathwayMove(rackId)
+  const dragged = useRef(false)
+  const [preview, setPreview] = useState<{ key: string; lo: number } | null>(
+    null
+  )
+  const mine = items.filter((p) => p.kind === "horizontal" && onFace(p, face))
+  const rowOf = (u: number) => units.indexOf(u) + 1
+
+  const grab = (e: ReactPointerEvent, p: ResolvedPathway) => {
+    const s = span(p)
+    const h = s.hi - s.lo + 1
+    const lowest = (u: number) => (descUnits ? u : u - (h - 1))
+    startUnitDrag(e, gridRef.current, units, rowHeight, {
+      threshold: 6,
+      move: (u) => setPreview({ key: p.key, lo: lowest(u) }),
+      drop: (u) => {
+        if (u == null) return
+        dragged.current = true
+        const lo = lowest(u)
+        if (lo === s.lo) return setPreview(null)
+        if (lo < first || lo + h - 1 > last) {
+          toast.error("Doesn't fit there - runs past the rack.")
+          return setPreview(null)
+        }
+        const span2 = Array.from({ length: h }, (_, i) => lo + i)
+        const other = mine.some(
+          (o) => o.key !== p.key && span(o).lo <= lo + h - 1 && lo <= span(o).hi
+        )
+        if (other || span2.some((x) => taken.has(x))) {
+          toast.error("That space is occupied.")
+          return setPreview(null)
+        }
+        setPreview({ key: p.key, lo })
+        move(p, { u_from: lo, u_to: lo + h - 1 }, () => setPreview(null))
+      },
+    })
+  }
+
+  return {
+    mine,
+    rowOf,
+    /** Its lowest unit, where it is dragged to meanwhile. */
+    loOf: (p: ResolvedPathway) =>
+      preview?.key === p.key ? preview.lo : span(p).lo,
+    /** A device's moves with the device. */
+    canMove: (p: ResolvedPathway) => rights.canEdit(p) && !p.device,
+    grab,
+    /** A press that ended no drag. */
+    press: (open: () => void) => {
+      if (dragged.current) dragged.current = false
+      else open()
+    },
+  }
+}
+
 /**
  * The horizontal managers as the gear they are, in their units: the part's
  * picture in Images and Render (from its pack), else a plain plate with the
@@ -426,43 +515,72 @@ export function ManagerPlates({
   pictures,
   text,
   inert,
-}: {
-  face: "front" | "rear"
-  items: readonly ResolvedPathway[]
-  units: number[]
-  descUnits: boolean
+  selected,
+  onOpen,
+  ...drag
+}: ManagerDragProps & {
   /** Draw the pictures (Images, Render). */
   pictures: boolean
   /** Write the name over them. */
   text: boolean
   /** The device form's picker: a press goes to the unit under it. */
   inert: boolean
+  /** The rack page: the manager its panel shows, and a press on one. Left
+   * out, the plates only name themselves. */
+  selected?: string | null
+  onOpen?: (key: string) => void
 }) {
+  const { rowOf, loOf, canMove, grab, press } = useManagerDrag({
+    face,
+    items,
+    units,
+    descUnits,
+    ...drag,
+  })
   return (
     <>
       {items.map((p) => {
         if (p.kind !== "horizontal" || p.device || p.hidden || p.orphan)
           return null
         const s = span(p)
-        const row = units.indexOf(descUnits ? s.lo : s.hi) + 1
+        const h = s.hi - s.lo + 1
+        const lo = loOf(p)
+        const row = rowOf(descUnits ? lo : lo + h - 1)
         if (row < 1) return null
         const own = (p.face === "rear") === (face === "rear")
         const image = pictures
           ? p.images?.[own ? "front" : "rear"] || null
           : null
         if (!own && !image) return null
+        const live = !!onOpen && own && !inert
+        const movable = live && canMove(p)
+        const Plate = live ? "button" : "div"
         const block = (
-          <div
+          <Plate
             data-manager={p.key}
+            {...(live && {
+              type: "button" as const,
+              "aria-pressed": selected === p.key,
+              onPointerDown: movable
+                ? (ev: ReactPointerEvent) => grab(ev, p)
+                : undefined,
+              onClick: () => press(() => onOpen(p.key)),
+            })}
             className={cn(
               "relative z-10 flex items-center gap-2 overflow-hidden border border-border px-2",
               image ? "bg-zinc-950" : "bg-muted",
               !own && "z-0 border-transparent opacity-40",
-              (inert || !own) && "pointer-events-none"
+              (inert || !own) && "pointer-events-none",
+              live &&
+                "cursor-pointer text-left hover:border-primary focus-visible:outline-2 focus-visible:outline-ring",
+              movable && "touch-none",
+              live &&
+                selected === p.key &&
+                "border-primary ring-2 ring-primary/50"
             )}
             style={{
               gridColumn: "1 / -1",
-              gridRow: `${row} / span ${s.hi - s.lo + 1}`,
+              gridRow: `${row} / span ${h}`,
             }}
           >
             {image && (
@@ -484,7 +602,7 @@ export function ManagerPlates({
                     image ? "text-zinc-300" : "text-muted-foreground"
                   )}
                 >
-                  {s.lo}
+                  {lo}
                 </span>
                 <span
                   className={cn(
@@ -496,7 +614,7 @@ export function ManagerPlates({
                 </span>
               </>
             )}
-          </div>
+          </Plate>
         )
         return inert || !own ? (
           <Fragment key={p.key}>{block}</Fragment>
@@ -525,68 +643,29 @@ export function HorizontalPathways({
   layer,
   rackId,
   gridRef,
-}: {
-  face: ElevationFace
-  items: ResolvedPathway[]
-  units: number[]
-  rowHeight: number
-  descUnits: boolean
-  first: number
-  last: number
-  /** The units devices take on this face. */
-  taken: Set<number>
-  layer: PathwayLayer
-  rackId: string
-  gridRef: React.RefObject<HTMLDivElement | null>
-}) {
-  const rights = usePathwayRights("rack")
-  const move = usePathwayMove(rackId)
-  const dragged = useRef(false)
-  const [preview, setPreview] = useState<{ key: string; lo: number } | null>(
-    null
-  )
-  const mine = items.filter((p) => p.kind === "horizontal" && onFace(p, face))
-  const rowOf = (u: number) => units.indexOf(u) + 1
-
-  const start = (e: ReactPointerEvent, p: ResolvedPathway) => {
-    const s = span(p)
-    const h = s.hi - s.lo + 1
-    const loOf = (u: number) => (descUnits ? u : u - (h - 1))
-    startUnitDrag(e, gridRef.current, units, rowHeight, {
-      threshold: 6,
-      move: (u) => setPreview({ key: p.key, lo: loOf(u) }),
-      drop: (u) => {
-        if (u == null) return
-        dragged.current = true
-        const lo = loOf(u)
-        if (lo === s.lo) return setPreview(null)
-        if (lo < first || lo + h - 1 > last) {
-          toast.error("Doesn't fit there - runs past the rack.")
-          return setPreview(null)
-        }
-        const span2 = Array.from({ length: h }, (_, i) => lo + i)
-        const other = mine.some(
-          (o) => o.key !== p.key && span(o).lo <= lo + h - 1 && lo <= span(o).hi
-        )
-        if (other || span2.some((x) => taken.has(x))) {
-          toast.error("That space is occupied.")
-          return setPreview(null)
-        }
-        setPreview({ key: p.key, lo })
-        move(p, { u_from: lo, u_to: lo + h - 1 }, () => setPreview(null))
-      },
-    })
-  }
+}: ManagerDragProps & { layer: PathwayLayer }) {
+  const { mine, rowOf, loOf, canMove, grab, press } = useManagerDrag({
+    face,
+    items,
+    units,
+    rowHeight,
+    descUnits,
+    first,
+    last,
+    taken,
+    rackId,
+    gridRef,
+  })
 
   return (
     <>
       {mine.map((p) => {
         const s = span(p)
         const h = s.hi - s.lo + 1
-        const lo = preview?.key === p.key ? preview.lo : s.lo
+        const lo = loOf(p)
         const top = rowOf(descUnits ? lo : lo + h - 1)
         if (top < 1) return null
-        const canMove = rights.canEdit(p) && !p.device
+        const movable = canMove(p)
         return (
           <PathwayTip key={p.key} p={p}>
             <button
@@ -594,17 +673,11 @@ export function HorizontalPathways({
               data-pathway={p.key}
               aria-label={`${p.label} · ${unitsText({ u_from: lo, u_to: lo + h - 1 })}`}
               aria-pressed={layer.selected === p.key}
-              onPointerDown={canMove ? (e) => start(e, p) : undefined}
-              onClick={() => {
-                if (dragged.current) {
-                  dragged.current = false
-                  return
-                }
-                layer.onOpen({ key: p.key })
-              }}
+              onPointerDown={movable ? (e) => grab(e, p) : undefined}
+              onClick={() => press(() => layer.onOpen({ key: p.key }))}
               className={cn(
                 "relative z-20 m-px flex items-center gap-1.5 overflow-hidden rounded-sm border border-dashed border-muted-foreground/60 bg-muted px-2 text-left text-[11px] text-muted-foreground",
-                canMove && "cursor-grab touch-none active:cursor-grabbing",
+                movable && "cursor-grab touch-none active:cursor-grabbing",
                 "hover:border-primary focus-visible:outline-2 focus-visible:outline-ring",
                 layer.selected === p.key &&
                   "border-primary ring-2 ring-primary/50"
@@ -842,6 +915,7 @@ export function PathwayPanel({
           {KIND_LABEL[p.kind]}
         </span>
       </div>
+      <PathwayUse rackId={rackId} p={p} />
       {rights.canEdit(p) ? (
         <PathwayEditor
           key={p.key}
@@ -858,6 +932,73 @@ export function PathwayPanel({
       )}
     </>,
     footer
+  )
+}
+
+/** A manager's or an entry's picture, how full it is and the cables with a
+ * recorded way through it. */
+function PathwayUse({ rackId, p }: { rackId: string; p: ResolvedPathway }) {
+  const scene = useQuery({
+    queryKey: ["rack-scene", rackId],
+    queryFn: () => api<SceneRack>(`/api/racks/${rackId}/scene/`),
+    staleTime: 30_000,
+    enabled: p.kind !== "channel",
+  })
+  const load = useMemo(() => {
+    const s = scene.data
+    return s?.pathways
+      ? pathwayLoads(
+          new Map(s.pathways.map((x) => [x.key, x])),
+          s.ways ?? []
+        ).get(p.key)
+      : undefined
+  }, [scene.data, p.key])
+  const picture = p.images?.front
+  if (p.kind === "channel") return null
+  return (
+    <div className="mb-3 space-y-2">
+      {picture && (
+        <img
+          src={picture}
+          alt=""
+          className="w-full rounded-md border border-border bg-zinc-950"
+        />
+      )}
+      {p.accessory_type && (
+        <PanelRow label="Model">{p.accessory_type.name}</PanelRow>
+      )}
+      {scene.isError && <QueryError error={scene.error} />}
+      {load && (
+        <>
+          <div className="flex items-center justify-between gap-2 text-muted-foreground">
+            <span>
+              Cables <span className="num">{load.ways.length}</span>
+            </span>
+            <FillBadge share={load.share} />
+          </div>
+          {load.ways.length > 0 && (
+            <ul className="max-h-40 overflow-y-auto rounded-md border border-border py-1">
+              {load.ways.map((w) => (
+                <li key={w.cable_id}>
+                  <Link
+                    to="/cables/$id"
+                    params={{ id: w.cable_id }}
+                    className="flex items-baseline gap-2 px-2 py-0.5 hover:bg-muted"
+                  >
+                    <span className="link shrink-0 font-medium">
+                      {w.label || "Cable"}
+                    </span>
+                    <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+                      {w.ends.map((e) => e.port).join(" · ")}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 
@@ -883,9 +1024,6 @@ function PathwayFacts({ p }: { p: ResolvedPathway }) {
         <PanelRow label="Fill limit">
           <span className="num">{p.fill_limit_pct} %</span>
         </PanelRow>
-      )}
-      {p.accessory_type && (
-        <PanelRow label="Model">{p.accessory_type.name}</PanelRow>
       )}
       {p.device && <PanelRow label="Device">{p.device.name}</PanelRow>}
       {p.cables != null && (

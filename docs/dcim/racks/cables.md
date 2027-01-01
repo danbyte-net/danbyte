@@ -38,6 +38,10 @@ You need *change* on rack pathways at the rack's site. On a rack type you also n
 
 Point at an empty unit on the rack's [elevation](elevation.md) and choose **Cable manager** to add one there.
 
+Click a horizontal cable manager there to change it. The panel also shows its model, how full it is and the cables through it. Drag it to move it to another unit. In 3D, click it and choose **Edit**.
+
+A cable manager without a name is called after its model and its unit, like *CM-2U-FINGER U35*.
+
 Turn on **Display → Pathways** on the rack's [elevation](elevation.md). Press a pathway to change it, drag its end to other units, or press an empty place to add one.
 
 ## The route of a cable {#cable-ways}

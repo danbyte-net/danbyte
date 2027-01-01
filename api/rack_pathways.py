@@ -983,6 +983,11 @@ def label(it: dict) -> str:
         return " ".join(w for w in (word, side if it.get("surface") == "side" else "", tail) if w)
     if it["kind"] == "horizontal":
         u = f"U{it['u_from']}" if it.get("u_from") else ""
+        acc = it.get("accessory_type")
+        what = acc.name if acc is not None else ""
+        if what:
+            # What it is says more than where: the front is the usual side.
+            return " ".join(w for w in (what, u, face if face != "front" else "") if w)
         return " ".join(w for w in (u, face) if w) or "Horizontal"
     return it["key"]
 

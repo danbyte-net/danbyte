@@ -1,11 +1,13 @@
+import { Link } from "@tanstack/react-router"
 import { useMemo } from "react"
 
 import { unitsText } from "@/lib/rack-pathways"
 import { cn } from "@/lib/utils"
-import { Badge } from "@/components/ui/badge"
+import { useMe } from "@/lib/use-me"
+import { FillBadge } from "@/components/fill-badge"
 import { BarButton, BarTip } from "@/components/map-toolbar"
 
-import { fullText, managerLoads, rackManagers } from "./rack-managers"
+import { managerLoads, rackManagers } from "./rack-managers"
 import type { SceneRack } from "./world"
 
 /** The most cables the card lists before it scrolls. */
@@ -32,6 +34,7 @@ export function ManagerHud({
   onPickCable: (cableId: string) => void
   className?: string
 }) {
+  const { canDo } = useMe()
   const found = useMemo(() => {
     const m = rackManagers(rack).find((x) => x.id === id)
     return m ? { m, load: managerLoads(rack, [m]).get(id)! } : null
@@ -55,24 +58,19 @@ export function ManagerHud({
         <span className="min-w-0 flex-1 text-[13px] font-semibold break-words">
           {m.pathway.label}
         </span>
-        <Badge
-          variant={
-            load.share >= 1
-              ? "destructive"
-              : load.share >= 0.7
-                ? "warning"
-                : "secondary"
-          }
-          className="num shrink-0"
-        >
-          {fullText(load.share)}
-        </Badge>
+        <FillBadge share={load.share} />
       </div>
       <div className="mt-1.5 grid gap-1 text-[12px]">
         {m.part && row("Type", m.part.name)}
         {row(
           "Position",
-          `${rack.name} · ${unitsText(m.pathway)}${m.rear ? " · rear" : ""}`
+          <>
+            {rack.name} ·{" "}
+            <span className="num whitespace-nowrap">
+              {unitsText(m.pathway)}
+              {m.rear && " · rear"}
+            </span>
+          </>
         )}
         {row("Cables", <span className="num">{load.ways.length}</span>)}
       </div>
@@ -101,6 +99,15 @@ export function ManagerHud({
           ))}
         </ul>
       )}
+      <BarButton variant="outline" className="mt-2 w-full" asChild>
+        <Link
+          to="/racks/$id"
+          params={{ id: rack.id }}
+          search={{ pathway: m.pathway.key }}
+        >
+          {canDo("rackpathway", "change") ? "Edit" : "Open"}
+        </Link>
+      </BarButton>
       {onToggleFocus && (
         <BarTip tip="Focus" shortcut="F">
           <BarButton

@@ -359,6 +359,49 @@ describe("the Pathways layer", () => {
     expect(document.querySelector("[data-pathway]")).toBeNull()
   })
 
+  it("opens and drags a manager with the layer off", async () => {
+    const onOpen = vi.fn<(key: string) => void>()
+    wrap(
+      <RackElevation
+        rack={RACK}
+        face="front"
+        showHeader={false}
+        manager={{ selected: null, onOpen }}
+      />
+    )
+    const plate = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-manager="${BRUSH.key}"]`
+      )
+      if (!el) throw new Error("no manager")
+      return el
+    })
+    fireEvent.click(plate)
+    expect(onOpen).toHaveBeenCalledWith(BRUSH.key)
+    // From U8 to U5, three rows further down.
+    fireEvent.pointerDown(plate, { button: 0, clientY: 90 })
+    fireEvent.pointerMove(window, { clientY: 230 })
+    fireEvent.pointerUp(window, { clientY: 230 })
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    expect(JSON.parse(writes()[0][1]!.body as string)).toMatchObject({
+      u_from: 5,
+      u_to: 5,
+    })
+    // The click that ends a drag opens nothing.
+    fireEvent.click(plate)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it("is no button where nothing opens", async () => {
+    wrap(<RackElevation rack={RACK} face="front" showHeader={false} />)
+    const plate = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-manager]")
+      if (!el) throw new Error("no manager")
+      return el
+    })
+    expect(plate.tagName).toBe("DIV")
+  })
+
   it("draws a manager's front, and its back through the rack", async () => {
     const images = { front: "/media/f.webp", rear: "/media/r.webp" }
     apiMock.mockImplementation((path: string, init?: RequestInit) =>

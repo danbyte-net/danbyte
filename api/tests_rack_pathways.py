@@ -385,6 +385,18 @@ class InheritanceTests(_PathBase):
         self.assertEqual((it["u_from"], it["u_to"], it["label"]), (12, 13, "U12 front"))
         self.assertEqual(it["device"], {"id": str(dev.pk), "name": "cm"})
 
+    def test_a_manager_without_a_name_is_called_after_its_model(self):
+        brush = AccessoryType.objects.create(tenant=self.tenant, name="Brush 1U", u_height=1,
+                                             kind="cable-manager")
+        base = {"rack_id": str(self.rack.pk), "kind": "horizontal", "u_from": 5, "u_to": 5,
+                "accessory_type_id": str(brush.pk)}
+        front = self.post({**base, "face": "front"})
+        rear = self.post({**base, "face": "rear"})
+        named = self.post({**base, "face": "front", "u_from": 7, "u_to": 7, "name": "Uplinks"})
+        items = self.items(rack=self.rack.pk)
+        self.assertEqual([items[f"manual:{r['id']}"]["label"] for r in (front, rear, named)],
+                         ["Brush 1U U5", "Brush 1U U5 rear", "Uplinks"])
+
 
 class CheckTests(_PathBase):
     def errors(self, data):
