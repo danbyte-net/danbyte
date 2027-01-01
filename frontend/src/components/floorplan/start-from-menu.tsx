@@ -1,4 +1,5 @@
 import { useState } from "react"
+import type { ReactNode } from "react"
 import { ChevronDown } from "lucide-react"
 
 import type { TrayType } from "@/lib/api"
@@ -23,10 +24,41 @@ import {
 } from "@/components/ui/dropdown-menu"
 
 import type { Preset } from "./lane-edit"
+import { LanesPicture, START } from "./lane-pictures"
 import type { Lane } from "./tray-lanes"
 
 /** More types than this are searched, not listed. */
 const LISTED = 8
+
+/** A choice with its picture. */
+function Choice({
+  label,
+  text,
+  picture,
+  disabled,
+  onSelect,
+}: {
+  label: string
+  text?: string
+  picture: ReactNode
+  disabled?: boolean
+  onSelect: () => void
+}) {
+  return (
+    <DropdownMenuItem
+      aria-label={label}
+      className="gap-3 py-1"
+      disabled={disabled}
+      onSelect={onSelect}
+    >
+      {picture}
+      <span className="grid min-w-0">
+        <span className="truncate">{label}</span>
+        {text && <span className="text-xs text-muted-foreground">{text}</span>}
+      </span>
+    </DropdownMenuItem>
+  )
+}
 
 /** Start from: the lanes of a tray type, of a common split or of another
  * run; and, where there is a tray, save its lanes as a type. */
@@ -56,7 +88,7 @@ export function StartFromMenu({
             <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuContent align="end" className="w-80">
           {types.length > 0 && (
             <>
               <DropdownMenuLabel>Tray types</DropdownMenuLabel>
@@ -66,33 +98,47 @@ export function StartFromMenu({
                 </DropdownMenuItem>
               ) : (
                 types.map((t) => (
-                  <DropdownMenuItem
+                  <Choice
                     key={t.id}
+                    label={t.name}
+                    text={t.lanes.map((l) => l.name).join(", ")}
+                    picture={<LanesPicture lanes={t.lanes} />}
                     onSelect={() => onLanes(t.lanes)}
-                  >
-                    <span className="truncate">{t.name}</span>
-                  </DropdownMenuItem>
+                  />
                 ))
               )}
               <DropdownMenuSeparator />
             </>
           )}
-          <DropdownMenuItem onSelect={() => onPreset("data")}>
-            Power and data
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onPreset("fiber")}>
-            Power, copper, fiber
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onOtherRun}>
-            Lanes of another run…
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
+          <Choice
+            label="Power and data"
+            text="Power by itself, the rest in round bundles"
+            picture={START.data}
+            onSelect={() => onPreset("data")}
+          />
+          <Choice
+            label="Power, copper, fiber"
+            text="One lane for each kind of cable"
+            picture={START.fiber}
+            onSelect={() => onPreset("fiber")}
+          />
+          <Choice
+            label="Lanes of another run…"
+            text="Without its cables"
+            picture={START.run}
+            onSelect={onOtherRun}
+          />
+          <Choice
+            label="No lanes"
+            picture={START.none}
             disabled={!hasLanes}
             onSelect={() => onPreset("none")}
-          >
-            No lanes
-          </DropdownMenuItem>
+          />
+          {hasLanes && (
+            <p className="border-t border-border px-2 pt-2 pb-1 text-xs text-muted-foreground">
+              Replaces the lanes you have, and cables moved by hand.
+            </p>
+          )}
           {onSaveType && canDo("traytype", "add") && (
             <>
               <DropdownMenuSeparator />

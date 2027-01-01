@@ -45,7 +45,7 @@ To open them, [click a tray](#tray-from-its-end) and choose **Lanes**. In **Edit
 see the tray from its end with its cables, and the run above it.
 
 1. Choose **Start from** or **Add lane**. **Start from** has the [tray types](../../dcim/tray-types.md),
-   and **Lanes of another run…** copies those of a run.
+   and **Lanes of another run…** copies those of a run. Each choice has a small picture of its lanes.
 2. Drag the border between two lanes, or type a **Lane width**.
 3. Set how the cables lie and which **Cables that go here** by themselves: by kind, or by tag.
 4. Press **Save**. The 3D room shows the lanes at once.

@@ -655,6 +655,8 @@ example.
 - Use `PictureTip` (an (i) by itself) or `PictureRows` (in `info=` of a field) from
   `components/cable-lay/picture-tip.tsx`. One row per choice: the picture, the choice's own name, one
   short line. What holds for all of them goes in `note`.
+- When the choices are in a menu, the pictures go in the menu itself, beside each choice, and not in an (i) next to it.
+  See `components/floorplan/start-from-menu.tsx`.
 - Draw the picture as an 88 × 50 SVG in code, from the semantic colours, so that it follows light and
   dark. See `components/floorplan/lane-pictures.tsx`. Show what the choice really does, in the form
   and colours the page itself uses.
