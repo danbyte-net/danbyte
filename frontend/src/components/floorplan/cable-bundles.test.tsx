@@ -513,8 +513,47 @@ const tray = {
   hidden_cable_count: 0,
 } as unknown as FloorPlanTray
 
+const run = {
+  tray: "tr1",
+  lane_set: null,
+  lane_sets: [],
+  trays: [
+    {
+      id: "tr1",
+      name: "Ladder A",
+      points: [
+        [200, 100],
+        [250, 100],
+      ],
+      reversed: false,
+      lanes: [],
+      cables: ["df9b", "9370"],
+      width_mm: 300,
+      side_height_mm: 60,
+      lane_set: null,
+    },
+  ],
+  hidden_tray_count: 0,
+  cables: ["df9b", "9370"].map((id) => ({
+    id,
+    label: id,
+    color: "",
+    type: "",
+    from: "",
+    to: "",
+    hidden: false,
+    diameter_mm: 6,
+    kind: "copper",
+  })),
+  version: "1",
+}
+
 function canvas(patch: Partial<React.ComponentProps<typeof FloorCanvas>> = {}) {
   const onSelectCable = vi.fn()
+  const qc = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  })
+  qc.setQueryData(["tray-run-view", "tr1"], run)
   const r = render(
     <FloorCanvas
       plan={plan}
@@ -532,7 +571,12 @@ function canvas(patch: Partial<React.ComponentProps<typeof FloorCanvas>> = {}) {
       showTrays
       onSelectCable={onSelectCable}
       {...patch}
-    />
+    />,
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+      ),
+    }
   )
   return { ...r, onSelectCable }
 }
@@ -593,6 +637,30 @@ describe("FloorCanvas cable chooser", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it("a tray opens with the cables off, and a cable in it can be pressed", async () => {
+    const { container, onSelectCable } = canvas({
+      showCableLinks: false,
+      cablePaths: [],
+      cableRoutes: undefined,
+    })
+    const t = container.querySelector("[data-tray='tr1']")!
+    await act(async () => {
+      fireEvent.pointerDown(t, { button: 0, clientX: 100, clientY: 100 })
+      fireEvent.pointerUp(container.querySelector("svg")!, {
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+      })
+    })
+    expect(screen.getByText("Ladder A")).toBeTruthy()
+    expect(screen.getByText("Open tray")).toBeTruthy()
+    const dot = document.querySelector("[data-cable='9370']")!
+    dot.closest("svg")!.setPointerCapture = vi.fn()
+    fireEvent.pointerDown(dot, { button: 0 })
+    fireEvent.pointerUp(dot, { button: 0 })
+    expect(onSelectCable).toHaveBeenCalledWith("9370")
   })
 
   it("a click on a tray in View lists its cables; a drag pans", async () => {

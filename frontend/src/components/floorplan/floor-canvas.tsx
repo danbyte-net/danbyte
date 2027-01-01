@@ -34,6 +34,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { Link } from "@tanstack/react-router"
 import { cn } from "@/lib/utils"
 import { useTheme } from "@/components/theme-provider"
 
@@ -1267,10 +1268,23 @@ export function FloorCanvas({
     },
     []
   )
-  /** The cables under a click on the plan, nearest first (cable-pick.ts). */
+  const traysNow = useRef<readonly FloorPlanTray[]>([])
+  traysNow.current = showTrays && !editable ? trays : []
+  const toCells = useRef<(x: number, y: number) => Pt | null>(() => null)
+  /** The cables under a click on the plan, nearest first (cable-pick.ts);
+   * with the tray they all lie in there. */
   const choosePicked = useCallback(
-    (ids: string[], at: CablePickAt) =>
-      chooseCables(ids, at, { ordered: true }),
+    (ids: string[], at: CablePickAt) => {
+      const p = toCells.current(at.x, at.y)
+      const tray =
+        p &&
+        traysNow.current.find((tr) => {
+          const inIt = new Set(tr.cables.map((c) => c.id))
+          const near = nearestSegment(tr.points, p)
+          return near && near.dist < 0.75 && ids.every((id) => inIt.has(id))
+        })
+      chooseCables(ids, at, { ordered: true, tray: tray?.id })
+    },
     [chooseCables]
   )
   /** A client point on the plan, in cells - for the cable layer's pick. */
@@ -1284,6 +1298,7 @@ export function FloorCanvas({
       (clientY - rect.top - tt.y) / tt.k / CELL,
     ] as Pt
   }, [])
+  toCells.current = clientToCell
   // The hovered run's ids, for the label pass: its name and its ends.
   const [hoveredCables, setHoveredCables] = useState<readonly string[]>(NO_IDS)
   const hoverCable = useCallback(
@@ -1766,18 +1781,18 @@ export function FloorCanvas({
     const drawn = new Set(cablePaths.map((cp) => cp.id))
     return tray.cables.map((c) => c.id).filter((id) => drawn.has(id))
   }
-  /** Show cables: one opens at once, several ask which. */
+  /** A tray from its end, with its cables to choose from. */
   const showTrayCables = (trayId: string, at: CablePickAt) => {
     const tray = trays.find((tr) => tr.id === trayId)
     if (!tray) return
-    const ids = trayCableIds(tray)
-    if (ids.length === 1) selectCable(ids[0])
-    else if (ids.length > 1)
-      chooseCables(ids, at, { title: tray.name || "Tray", tray: trayId })
+    chooseCables(trayCableIds(tray), at, {
+      title: tray.name || "Tray",
+      tray: trayId,
+    })
   }
-  /** View: a tray click lists its cables - not while picking trays for a
+  /** View: a tray click opens it - not while picking trays for a
    * route, nor while editing, where a click selects or drags it. */
-  const trayChooses = !editable && !trayPick && showCableLinks
+  const trayChooses = !editable && !trayPick
 
   // The polygon tool's keys (Enter, Backspace, Esc) reach it through the
   // same handle; refreshed each render, as the drawing is state.
@@ -2301,7 +2316,7 @@ export function FloorCanvas({
       const slack = 6 / (CELL * t.k)
       let best: { id: string; d: number } | null = null
       for (const tray of trays) {
-        if (tray.points.length < 2 || !trayCableIds(tray).length) continue
+        if (tray.points.length < 2) continue
         const n = nearestSegment(tray.points, [wx, wy])
         const half = Math.max(5, 2 / t.k) / CELL
         if (n && n.dist <= half + slack && (!best || n.dist < best.d))
@@ -3263,7 +3278,7 @@ export function FloorCanvas({
 
           {/* Cable trays - drawn above tiles so the run reads on a builder's
               print. Clickable in cable mode so layout editing is undisturbed;
-              in View a click on one that carries cables lists them. */}
+              in View a click on one opens it. */}
           {showTrays &&
             shows.trays &&
             trays.map((tray) => {
@@ -3285,9 +3300,8 @@ export function FloorCanvas({
                   interactive={
                     trayPick
                       ? !isLocked(tray.id)
-                      : trayChooses
-                        ? trayCableIds(tray).length > 0
-                        : mode === "cable" && !drawing && !isLocked(tray.id)
+                      : trayChooses ||
+                        (mode === "cable" && !drawing && !isLocked(tray.id))
                   }
                   editable={false}
                   editing={isEditing && editable}
@@ -3955,8 +3969,12 @@ export function FloorCanvas({
               <DropdownMenuLabel className="truncate">
                 {tray.name || "Tray"}
               </DropdownMenuLabel>
+              <DropdownMenuItem asChild>
+                <Link to="/cable-trays/$id" params={{ id: tray.id }}>
+                  Open tray
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem
-                disabled={n === 0}
                 onSelect={() =>
                   window.setTimeout(() =>
                     showTrayCables(m.id, { x: m.x, y: m.y })

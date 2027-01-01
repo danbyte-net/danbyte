@@ -1,7 +1,11 @@
-import { useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { CableFace, Section } from "@/components/cable-lay/places"
 import { SectionView } from "@/components/cable-lay/section-view"
+import { Loading } from "@/components/loading"
+import { QueryError } from "@/components/query-error"
+import { api } from "@/lib/api"
 
 import { draftOf, heldOf, lanesAt, layoutOf, sizeOf } from "./lane-edit"
 import type { RunCable, TrayRun } from "./lane-edit"
@@ -35,14 +39,28 @@ export const facesOf = (cables: readonly RunCable[]): Map<string, CableFace> =>
 
 const nobody: ReadonlySet<string> = new Set()
 
+/** Wide enough to press one cable (px per mm), and the room beside it. */
+const PRESS_PX = 2
+const BESIDE_PX = 48
+
 /** The tray of a run that is in view, from its end, to look at. */
 export function TrayEnd({
   run,
   label,
   caption,
+  chosen = null,
+  onPress,
+  onPoint,
 }: {
   run: TrayRun
   label: string
+  /** The cable that is chosen elsewhere: marked, and scrolled to. */
+  chosen?: string | null
+  /** A cable is pressed. A wide tray then scrolls, so that one cable is
+   * large enough to press. */
+  onPress?: (cable: string) => void
+  /** The cable under the pointer. */
+  onPoint?: (cable: string | null) => void
   caption?: (section: Section) => string
 }) {
   const [hot, setHot] = useState<string | null>(null)
@@ -59,25 +77,49 @@ export function TrayEnd({
       side: h,
     }
   }, [run])
-  const cable = hot ? run.cables.find((c) => c.id === hot) : undefined
+  const shown = hot ?? chosen
+  const cable = shown ? run.cables.find((c) => c.id === shown) : undefined
+  const scroll = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = scroll.current
+    const on = chosen && el?.querySelector(`[data-cable="${chosen}"]`)
+    if (!el || !on) return
+    const box = el.getBoundingClientRect()
+    const r = on.getBoundingClientRect()
+    if (r.left < box.left + BESIDE_PX || r.right > box.right - BESIDE_PX)
+      el.scrollLeft += (r.left + r.right - box.left - box.right) / 2
+  }, [chosen, sections])
+  const picked = useMemo(() => (chosen ? new Set([chosen]) : nobody), [chosen])
   return (
     <div>
-      <SectionView
-        label={label}
-        caption={caption}
-        width={width}
-        height={side}
-        sections={sections}
-        faces={faces}
-        current={current}
-        picked={nobody}
-        hot={hot}
-        readOnly
-        onCurrent={setCurrent}
-        onPick={() => undefined}
-        onHot={setHot}
-        onDropCables={() => undefined}
-      />
+      <div ref={scroll} className="overflow-x-auto">
+        <div
+          style={
+            onPress ? { minWidth: width * PRESS_PX + BESIDE_PX } : undefined
+          }
+        >
+          <SectionView
+            label={label}
+            caption={caption}
+            width={width}
+            height={side}
+            sections={sections}
+            faces={faces}
+            current={current}
+            picked={picked}
+            hot={hot}
+            readOnly
+            onPress={onPress}
+            onCurrent={setCurrent}
+            onPick={() => undefined}
+            onHot={(id) => {
+              setHot(id)
+              onPoint?.(faces.get(id ?? "")?.hidden ? null : id)
+            }}
+            onDropCables={() => undefined}
+          />
+        </div>
+      </div>
       <p className="mt-1.5 truncate text-center text-xs text-muted-foreground">
         {cable
           ? cable.hidden
@@ -88,5 +130,30 @@ export function TrayEnd({
           : `${width} mm wide, ${side} mm high`}
       </p>
     </div>
+  )
+}
+
+/** A tray cut through, by its id. */
+export function TrayCut({
+  tray,
+  name,
+  ...rest
+}: {
+  tray: string
+  name: string
+  chosen?: string | null
+  onPress: (cable: string) => void
+  onPoint?: (cable: string | null) => void
+}) {
+  const run = useQuery({
+    queryKey: ["tray-run-view", tray],
+    queryFn: () => api<TrayRun>(`/api/floor-plan-trays/${tray}/run/`),
+  })
+  if (run.data)
+    return <TrayEnd run={run.data} label={`${name} from its end`} {...rest} />
+  return run.isError ? (
+    <QueryError error={run.error} />
+  ) : (
+    <Loading className="min-h-40" />
   )
 }

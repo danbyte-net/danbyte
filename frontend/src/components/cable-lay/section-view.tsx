@@ -58,6 +58,7 @@ export function SectionView({
   picked,
   hot,
   readOnly = false,
+  onPress,
   onCurrent,
   onPick,
   onHot,
@@ -77,6 +78,8 @@ export function SectionView({
   /** The cable under the pointer, here or elsewhere. */
   hot: string | null
   readOnly?: boolean
+  /** With `readOnly`: a cable is pressed, to go to it. */
+  onPress?: (cable: string) => void
   onCurrent: (section: string) => void
   onPick: (ids: ReadonlySet<string>) => void
   /** A cable, or the bundle of this number in a section. */
@@ -256,6 +259,7 @@ export function SectionView({
         ? d.section
         : sections.find((q) => q.cables.some((c) => c.id === d.id))?.id
     if (s) onCurrent(s)
+    if (readOnly && d.kind === "cable" && ids.length) onPress?.(ids[0])
     if (readOnly || !ids.length) return
     const next = new Set(picked)
     const all = ids.every((id) => next.has(id))
@@ -364,6 +368,7 @@ export function SectionView({
             faded={ghost?.ids ?? none}
             lit={lit?.section === s.id ? lit.bundle : null}
             movable={!readOnly}
+            pressable={readOnly && !!onPress}
           />
         ))}
         {/* The way of the cable under the pointer, over the others. */}
@@ -472,6 +477,7 @@ const SectionCables = memo(function SectionCables({
   faded,
   lit,
   movable,
+  pressable,
 }: {
   section: Section
   faces: ReadonlyMap<string, CableFace>
@@ -484,6 +490,7 @@ const SectionCables = memo(function SectionCables({
   /** The bundle that gets what is dragged. */
   lit: number | "new" | null
   movable: boolean
+  pressable: boolean
 }) {
   return (
     <g>
@@ -529,7 +536,8 @@ const SectionCables = memo(function SectionCables({
             strokeWidth={on ? 3 : 1}
             className={cn(
               on ? "stroke-foreground" : "stroke-black/35 dark:stroke-white/60",
-              movable && !face?.hidden && "cursor-grab"
+              movable && !face?.hidden && "cursor-grab",
+              pressable && !face?.hidden && "cursor-pointer"
             )}
           />
         )

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { FloorPlanCablePath } from "@/lib/api"
@@ -5,6 +6,7 @@ import { PointerMenu } from "@/components/pointer-menu"
 import type { PointerMenuAt } from "@/components/pointer-menu"
 import { StatusBadge } from "@/components/status-badge"
 import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
 import {
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -18,6 +20,7 @@ import {
   typePalette,
 } from "./cable-draw"
 import type { CableColorBy } from "./cable-draw"
+import { TrayCut } from "./tray-end"
 
 /** Past this many cables the chooser gets a search box. */
 export const CHOOSER_SEARCH_FROM = 8
@@ -27,7 +30,7 @@ export interface CableChooserAt extends PointerMenuAt {
   ids: string[]
   /** What was clicked, e.g. a tray's name; else "N cables". */
   title?: string
-  /** The tray they are listed of. */
+  /** The tray they lie in: shown from its end, over the list. */
   tray?: string
   /** List in the order given (a click's: nearest first), not lane order. */
   ordered?: boolean
@@ -132,6 +135,16 @@ function ChooserBody({
           </span>
         )}
       </DropdownMenuLabel>
+      {menu.tray && (
+        <div className="px-2 pb-2">
+          <TrayCut
+            tray={menu.tray}
+            name={menu.title ?? "Tray"}
+            onPress={onPick}
+            onPoint={onPreview}
+          />
+        </div>
+      )}
       {searchable && (
         <div className="px-2 pb-2">
           <Input
@@ -161,10 +174,14 @@ function ChooserBody({
       <DropdownMenuSeparator className="my-0" />
       <div
         ref={list}
-        className="max-h-72 overflow-y-auto p-1"
+        className={cn(
+          "overflow-y-auto p-1",
+          menu.tray ? "max-h-52" : "max-h-72",
+          rows.length === 0 && "hidden"
+        )}
         onPointerLeave={() => onPreview(null)}
       >
-        {shown.length === 0 && (
+        {shown.length === 0 && rows.length > 0 && (
           <p className="px-2 py-3 text-center text-xs text-muted-foreground">
             No cables match.
           </p>
@@ -197,16 +214,23 @@ function ChooserBody({
           </DropdownMenuItem>
         ))}
       </div>
-      {menu.tray && onOpenLanes && (
+      {menu.tray && (
         <>
           <DropdownMenuSeparator className="my-0" />
           <div className="p-1">
-            <DropdownMenuItem
-              onFocus={() => onPreview(null)}
-              onSelect={() => onOpenLanes(menu.tray as string)}
-            >
-              Lanes
+            <DropdownMenuItem onFocus={() => onPreview(null)} asChild>
+              <Link to="/cable-trays/$id" params={{ id: menu.tray }}>
+                Open tray
+              </Link>
             </DropdownMenuItem>
+            {onOpenLanes && (
+              <DropdownMenuItem
+                onFocus={() => onPreview(null)}
+                onSelect={() => onOpenLanes(menu.tray as string)}
+              >
+                Lanes
+              </DropdownMenuItem>
+            )}
           </div>
         </>
       )}

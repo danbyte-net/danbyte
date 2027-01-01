@@ -258,7 +258,13 @@ function Body({ tray: t }: { tray: CableTray }) {
                 From its end
               </h2>
               {run.data ? (
-                <TrayEnd run={run.data} label={`${name} from its end`} />
+                <TrayEnd
+                  run={run.data}
+                  label={`${name} from its end`}
+                  onPress={(id) =>
+                    void nav({ to: "/cables/$id", params: { id } })
+                  }
+                />
               ) : run.isError ? (
                 <QueryError error={run.error} />
               ) : (

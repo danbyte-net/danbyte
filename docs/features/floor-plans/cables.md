@@ -41,7 +41,7 @@ tray on the other.
 A lane is a part of the tray's width with a name, such as *Power* or *IT*. Lanes belong to the whole
 run: all trays that join, with their branches. A tray without lanes works as before.
 
-To open them, click a tray and choose **Lanes**. In **Edit**, the button is in the tray's panel. You
+To open them, [click a tray](#tray-from-its-end) and choose **Lanes**. In **Edit**, the button is in the tray's panel. You
 see the tray from its end with its cables, and the run above it.
 
 1. Choose **Start from** or **Add lane**. **Start from** has the [tray types](../../dcim/tray-types.md),
@@ -82,6 +82,12 @@ When two runs with different lanes are joined, both keep theirs until you choose
 too**.
 
 You need *change* on floor plan trays. With *view* you can look.
+
+## Look into a tray {#tray-from-its-end}
+
+Click a tray on the plan, or a tray or a cable in it in 3D. You see the tray from its end with all its
+cables, also those in the middle of a bundle. Point at a cable to read its name and ends, and click it to
+trace it. **Open tray** goes to the page of the tray.
 
 ## All cable trays {#all-cable-trays}
 
