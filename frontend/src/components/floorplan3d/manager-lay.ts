@@ -10,6 +10,8 @@
  * line keeps its bend radius, touches no metal and no cable laid before it.
  */
 
+import { comb } from "./comb-lay"
+
 export type P3 = [number, number, number]
 
 /** An opening in a manager's top (`side` 1) or bottom (-1). */
@@ -657,6 +659,9 @@ export const WORK_EACH = 1_500_000
 
 /** How often a cable in front may have to look for another place there. */
 const AGAIN = 3
+
+/** How many ways from a port onto its lane in a bundle are tried. */
+const JOINS = 90
 
 /** A piece of a cable's way. */
 interface Part {
@@ -2434,9 +2439,119 @@ export function layManagers(
     return best
   }
 
+  const done = new Set<number>()
+  const bundles = comb(
+    order.filter(({ c }) => !inFingers(c)),
+    managers,
+    verticals,
+    front,
+    { cable: GAP, metal: METAL_GAP }
+  )
+  /** From a port onto its lane, the shortest first: out, then down and along
+   * at once, at a slant that leaves both bends their room. */
+  const joins = (c: LayCable, e: LayPort, corner: P3, next: P3): P3[][] => {
+    const s = Math.sign(corner[0] - e.p[0]) || 1
+    const found: { line: P3[]; cost: number }[] = []
+    const most = Math.abs(corner[0] - e.p[0]) - c.bend
+    for (let k = 0; k <= Math.min(most, 6 * c.bend); k += 4)
+      for (let a = 0.6 * c.bend; a <= 2.6 * c.bend; a += 3) {
+        const y = e.p[1] - a
+        if (y - c.r < front) break
+        const at: P3 = [e.p[0] + s * k, corner[1], corner[2]]
+        const line: P3[] = [e.p, [e.p[0], y, e.p[2]], at]
+        // Less than the corner has room for: no cable can lie like that.
+        if (!corners([...line, corner, next], c.bend)) continue
+        // Further out than its lane only as much as it must.
+        const over = Math.max(0, Math.min(corner[1], e.p[1] - c.bend) - y)
+        found.push({ line, cost: k + 0.7 * over })
+      }
+    return found.sort((p, q) => p.cost - q.cost).map((o) => o.line)
+  }
+  /** Halfway the first (last) piece of a side: both ends need their room. */
+  const half = (side: readonly P3[], end: 0 | 1): P3 => {
+    const [p, q] = end
+      ? [side[side.length - 1], side[side.length - 2]]
+      : [side[0], side[1]]
+    return side.length > 2 ? q : plus(p, sub(q, p), 0.5)
+  }
+  for (const list of bundles) {
+    if (work() > MOST_WORK) break
+    // How the one before it joined: the next goes the same way if it can.
+    const like: [number, number][] = [
+      [0, 0],
+      [0, 0],
+    ]
+    for (const l of list) {
+      const c = cables[l.i]
+      /** The ends' ways onto the lanes of this side, the best first. */
+      const ends = (side: readonly P3[]) => {
+        const pick = (e: LayPort, n: 0 | 1): P3[] | null => {
+          const corner = side[n ? side.length - 1 : 0]
+          const next = half(side, n)
+          const off = (q: P3[]) =>
+            Math.abs(Math.abs(q[2][0] - e.p[0]) - like[n][0]) +
+            Math.abs(q[1][1] - like[n][1])
+          const clear: P3[][] = []
+          const free: P3[][] = []
+          for (const q of joins(c, e, corner, next).slice(0, JOINS)) {
+            const pts = bent([...q, corner, next], c.bend)
+            if (!pts || touches(pts, c.r)) continue
+            clear.push(q)
+            if (!hits(pts, c.r, l.i)) free.push(q)
+            if (free.length >= 8) break
+          }
+          const from = free.length ? free : clear.slice(0, 8)
+          return from.sort((p, q) => off(p) - off(q))[0] ?? null
+        }
+        return [pick(c.a, 0), pick(c.b!, 1)]
+      }
+      const ways: Part[] = []
+      const look = (line: P3[]) => {
+        gather = (part) => ways.push(part) > 0
+        crowded = true
+        place(c, l.i, line, false)
+        crowded = false
+        gather = null
+        const part = ways.at(-1)
+        return part != null && !laid.hits(part.trace, c.r, l.i)
+      }
+      const own = ends(l.side)
+      let ok = false
+      if (own[0] && own[1]) {
+        for (const [n, q] of own.entries())
+          like[n] = [Math.abs(q![2][0] - (n ? c.b! : c.a).p[0]), q![1][1]]
+        ok = look([...own[0], ...l.side, ...[...own[1]].reverse()])
+      }
+      // A port right at the side has no room to go down to its lane first: its
+      // cable goes straight across, in front of the others or outside them.
+      for (const side of ok || (own[0] && own[1]) ? [] : l.others) {
+        const level = (e: LayPort, n: 0 | 1): P3[][] => {
+          const at = side[n ? side.length - 1 : 0]
+          return [[e.p, [e.p[0], at[1], e.p[2]], [at[0], at[1], e.p[2]]]]
+        }
+        const lanes = ends(side)
+        // Only the end that needs it goes across.
+        if ((own[0] && !lanes[0]) || (own[1] && !lanes[1])) continue
+        const a = lanes[0] ? [[...lanes[0], side[0]]] : level(c.a, 0)
+        const b = lanes[1]
+          ? [[...lanes[1], side[side.length - 1]]]
+          : level(c.b!, 1)
+        for (const p of a)
+          for (const q of b)
+            ok ||= look([...p, ...side.slice(1, -1), ...[...q].reverse()])
+        if (ok) break
+      }
+      const best = ok ? ways.at(-1) : fewest(ways, l.i)
+      if (!best) continue
+      laid.add(best.pts, c.r, l.i)
+      out.set(c.id, { points: best.pts, outside: false, crowded: !ok })
+      done.add(l.i)
+    }
+  }
+
   const last: Laying[] = []
   // Cables that share a manager look for their places together.
-  for (const list of together(order)) {
+  for (const list of together(order.filter(({ i }) => !done.has(i)))) {
     const fingers = list.filter(({ c }) => inFingers(c) && !c.via.through)
     if (fingers.length) inFront(settle(fingers), fingers)
     for (const o of list) {
@@ -2447,20 +2562,20 @@ export function layManagers(
         if (!pierce(c, i, managers.get(c.via.through)!)) last.push(o)
         continue
       }
-      let done = false
+      let ok = false
       if (c.via.up)
-        done = goUp(c, i, startOf(c.via.a, c.a, c), startOf(c.via.b, c.b, c))
+        ok = goUp(c, i, startOf(c.via.a, c.a, c), startOf(c.via.b, c.b, c))
       else if (c.b && c.via.a) {
         const m = managers.get(c.via.a)!
         // A calm line in front beats a winding one inside.
-        done =
+        ok =
           patch(c, i, m, true) ||
           passBy(c, i, true) ||
           patch(c, i, m, false) ||
           passBy(c, i, false)
       }
       // One for the vertical way stays in it, beside the others as it goes.
-      if (!done && (c.via.up || !pass(c, i))) last.push(o)
+      if (!ok && (c.via.up || !pass(c, i))) last.push(o)
     }
   }
   // No place left at all: where it runs into the fewest others.
