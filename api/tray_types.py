@@ -29,6 +29,25 @@ def look(lanes: list[dict]) -> list[dict]:
     return [{k: x.get(k) for k in _LANE} for x in lanes]
 
 
+def with_ids(lanes):
+    """A type's new lanes get ids that are the same each time: a change set
+    writes them again at every look. A type's ids only tell its own lanes
+    apart."""
+    if not isinstance(lanes, list) or not all(isinstance(x, dict) for x in lanes):
+        return lanes
+    used = {str(x["id"]) for x in lanes if x.get("id")}
+    out = []
+    n = 0
+    for lane in lanes:
+        if not lane.get("id"):
+            while (own := str(uuid.uuid5(uuid.NAMESPACE_OID, f"tray-type-lane:{n}"))) in used:
+                n += 1
+            used.add(own)
+            lane = {**lane, "id": own}
+        out.append(lane)
+    return out
+
+
 def given(tray_type) -> dict:
     """The values a type has, by field."""
     return {f: v for f in FIELDS if (v := getattr(tray_type, f)) not in _EMPTY}

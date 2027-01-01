@@ -275,6 +275,7 @@ function Body({ tray: t }: { tray: CableTray }) {
                   current={t.id}
                   full={full}
                   lit={nobody}
+                  reached={nobody}
                   onPick={(id) =>
                     nav({ to: "/cable-trays/$id", params: { id } })
                   }

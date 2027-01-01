@@ -15105,11 +15105,12 @@ class TrayTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
         from api.views import _get_active_tenant
 
         from .tray_lanes import clean_lanes
+        from .tray_types import with_ids
 
         request = self.context.get("request")
         try:
             lanes = clean_lanes(
-                v, _get_active_tenant(request) if request else None,
+                with_ids(v), _get_active_tenant(request) if request else None,
                 request.user if request else None,
                 self.instance.lanes if self.instance is not None else ())
         except serializers.ValidationError as e:

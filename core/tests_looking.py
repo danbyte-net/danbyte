@@ -98,6 +98,8 @@ RAW = {
     "oxidized/schedule.py": "a job", "prtg/reader.py": "a job", "prtg/writer.py": "a job",
     "scripting/runner.py": "a job", "vulnerabilities/jobs.py": "a job",
     "vulnerabilities/record_ids.py": "a job",
+    "compliance/config_commands.py": "a fixed list of commands",
+    "core/config_secrets.py": "whether a word names an algorithm",
 }
 
 _MUTABLE = re.compile(r"^(dict|set|list|OrderedDict|defaultdict|deque|WeakKeyDictionary|"

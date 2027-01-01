@@ -55,6 +55,20 @@ class TypeTests(_Types):
         self.assertIn("width_mm", self.type_(
             status=400, name="Y", lanes=[{"name": "A", "width_mm": 1}])["lanes"][0])
 
+    def test_new_lanes_get_ids_of_their_own(self):
+        """The same each time, and never one a lane has already."""
+        body = {"lanes": [{"name": "A"}, {"name": "B"}]}
+        a, b = self.type_(name="A", **body), self.type_(name="B", **body)
+        ids = [x["id"] for x in a.lanes]
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual(ids, [x["id"] for x in b.lanes])
+        r = self.client.patch(f"/api/tray-types/{a.pk}/", {"lanes": [
+            {"name": "New"}, {"id": ids[0], "name": "A"}]}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        new, kept = r.json()["lanes"]
+        self.assertEqual(kept["id"], ids[0])
+        self.assertNotEqual(new["id"], ids[0])
+
     def test_one_default_for_each_site(self):
         a = self.type_(name="A", is_default=True)
         b = self.type_(name="B", is_default=True)
