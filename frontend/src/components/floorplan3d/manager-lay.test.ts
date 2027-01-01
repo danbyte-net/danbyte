@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest"
 
-import { along, inManager, inVertical, layManagers } from "./manager-lay"
+import {
+  MOST_WORK,
+  along,
+  inManager,
+  inVertical,
+  layManagers,
+} from "./manager-lay"
 import type {
   LayCable,
   LayManager,
@@ -118,11 +124,27 @@ function check(
   const lines = cables.flatMap((c) => {
     const l = got.get(c.id)
     return l && !l.crowded
-      ? [{ c, pts: along(l.points, 1), raw: l.points }]
+      ? [{ c, pts: along(l.points, 1), raw: l.points, out: l.outside }]
       : []
   })
-  for (const { c, pts, raw } of lines) {
+  for (const { c, pts, raw, out } of lines) {
     expect(raw[0]).toEqual(c.a.p)
+    // A lid fits over the fingers of its own managers: in their height no
+    // part of it is ahead of their tips, unless it found no room there.
+    for (const m of out ? [] : managers) {
+      if (!m.slots.some((o) => o.wall) || !Object.values(c.via).includes(m.key))
+        continue
+      const ahead = pts.filter(
+        ([x, y, z]) =>
+          x > m.x0 &&
+          x < m.x1 &&
+          z > m.slots[m.slots.length - 1].z &&
+          z < m.slots[0].z &&
+          y - c.r < m.slots[0].y0 - 0.02
+      )
+      if (ahead.length)
+        throw new Error(`${c.id} past the lid at ${ahead[0].map(Math.round)}`)
+    }
     // A hair less than the laid line kept: it is checked at more places.
     for (const p of pts) {
       if (managers.some((m) => inManager(m, p, c.r - 0.1)))
@@ -166,9 +188,10 @@ describe("layManagers", () => {
       cable(i, port(at(i), 115), port(at(i % 3 ? i : 21 - i), -40), { a: "m" })
     )
     const got = layManagers({ managers: [m], verticals: [], cables })
-    expect(crowded(got)).toBeLessThanOrEqual(1)
+    expect(crowded(got)).toBe(0)
     expect(got.size).toBe(24)
-    expect(inside(got)).toBeGreaterThanOrEqual(12)
+    // A few have no room among those that cross them.
+    expect(inside(got)).toBeGreaterThanOrEqual(18)
     check(cables, got, [m])
   })
 
@@ -182,10 +205,125 @@ describe("layManagers", () => {
       })
     )
     const got = layManagers({ managers: [m, n], verticals: [way], cables })
-    expect(crowded(got)).toBeLessThanOrEqual(4)
+    expect(crowded(got)).toBe(0)
     expect(got.size).toBe(24)
-    expect(inside(got)).toBeGreaterThanOrEqual(14)
+    expect(inside(got)).toBeGreaterThanOrEqual(18)
     check(cables, got, [m, n], [way])
+  })
+
+  it("holds 24 patch cables side by side behind the lid", () => {
+    const m = finger("m")
+    const cables = Array.from({ length: 24 }, (_, i) =>
+      cable(i, port(at(i), 115, -29), port(at(i) * 0.79 + 30, -40, -29), {
+        a: "m",
+      })
+    )
+    const got = layManagers({ managers: [m], verticals: [], cables })
+    expect(got.size).toBe(24)
+    expect(crowded(got)).toBe(0)
+    expect(inside(got)).toBe(24)
+    check(cables, got, [m])
+  })
+
+  const left: LayVertical = { ...way, key: "w", x0: -456, x1: -302 }
+
+  it("lays a switch's cables out at the ends, down and in again below", () => {
+    const [m, n] = [finger("m"), finger("n", -178)]
+    const cables = Array.from({ length: 24 }, (_, i) =>
+      cable(i, port(at(i), 115), port(at(i), -210), {
+        a: "m",
+        up: i < 12 ? "w" : "v",
+        b: "n",
+      })
+    )
+    const verticals = [way, left]
+    const got = layManagers({ managers: [m, n], verticals, cables })
+    expect(got.size).toBe(24)
+    expect(crowded(got)).toBe(0)
+    expect(inside(got)).toBe(24)
+    check(cables, got, [m, n], verticals)
+  })
+
+  // Trunks from a panel, up either side and over the top of the rack, from a
+  // manager far below it and from one that lies higher than where the cable
+  // should stay in its lane.
+  it.each([
+    ["low in the rack", 3.75, 1431],
+    ["right under the top", 3.05, 276],
+  ])("keeps a bundle's cables apart from a manager %s", (_, r, height) => {
+    const m = finger("m")
+    const from = [183, -167, 119, -29, -61, -135, 45, -199, 13, 151, 77, -93]
+    const to = [
+      430, -312, 391, -391, -375, -446, 312, -383, 375, 343, 415, -383,
+    ]
+    const cables = from.map((x, i) =>
+      cable(
+        i,
+        port(x, 110.8, -29),
+        null,
+        { a: "m", up: x > 0 ? "v" : "w" },
+        {
+          r,
+          tail: [[to[i], i === 11 ? 187.6 : 195.5, height]],
+          level: height - 250,
+        }
+      )
+    )
+    const verticals = [way, left].map((v) => ({ ...v, z1: height - 98 }))
+    const got = layManagers({ managers: [m], verticals, cables })
+    expect(got.size).toBe(12)
+    expect(crowded(got)).toBe(0)
+    check(cables, got, [m], verticals)
+  })
+
+  it("lays patch cables and runs to the sides through the same manager", () => {
+    // The lower manager holds fibres straight through it, and copper that
+    // comes in from the upper one by way of both sides.
+    const [m, n] = [finger("m", 178), finger("n")]
+    const copper = [-204, -188, -170, -153, -136, -119, -96, -79, -62, -45]
+      .concat([-28, -11, 12, 29, 46, 63])
+      .map((x, i) => {
+        const to = [-133, -119, -105, -91, -39, -25, -10, 4][i >> 1]
+        return cable(i, port(x, 329, -31), port(to, i % 2 ? 147 : 159, -29), {
+          a: "m",
+          up: x < 0 ? "w" : "v",
+          b: "n",
+        })
+      })
+    const fibre = [56, 56, 70, 70, 84, 84, 98, 98].map((x, i) =>
+      cable(
+        16 + i,
+        port(x, i % 2 ? 145 : 160, -48),
+        port([-194, -180, -166, -152, -138, -124, -82, -68][i], -23, -45),
+        { a: "n" },
+        { r: 1.82, bend: 15 }
+      )
+    )
+    const cables = [...copper, ...fibre]
+    const verticals = [way, left]
+    const got = layManagers({ managers: [m, n], verticals, cables })
+    expect(got.size).toBe(24)
+    expect(crowded(got)).toBe(0)
+    // The duct is full: the rest pass in front, beside each other.
+    expect(inside(got)).toBeGreaterThanOrEqual(10)
+    check(cables, got, [m, n], verticals)
+  })
+
+  it("does no more work than it may, and the same each time", () => {
+    const m = finger("m")
+    const run = (to: (i: number) => number) => {
+      const spent = { work: 0 }
+      const cables = Array.from({ length: 24 }, (_, i) =>
+        cable(i, port(at(i), 115, -29), port(to(i), -40, -29), { a: "m" })
+      )
+      layManagers({ managers: [m], verticals: [], cables }, spent)
+      return spent.work
+    }
+    // With room for all it is soon done; with too many that cross it stops.
+    const easy = run((i) => at(i) * 0.79 + 30)
+    expect(easy).toBeLessThan(0.5 * MOST_WORK)
+    expect(run((i) => at(i) * 0.79 + 30)).toBe(easy)
+    expect(run((i) => at(23 - i))).toBeLessThan(2 * MOST_WORK)
   })
 
   describe("patch cables in the same order at both ends", () => {
@@ -235,7 +373,7 @@ describe("layManagers", () => {
       const got = layManagers({ managers: [m], verticals: [], cables })
       expect(got.size).toBe(12)
       expect(crowded(got)).toBe(0)
-      expect(inside(got)).toBeGreaterThanOrEqual(6)
+      expect(inside(got)).toBeGreaterThanOrEqual(back > 1 ? 12 : 6)
       check(cables, got, [m])
       const lines = cables.map((c) => along(got.get(c.id)!.points, 1))
       cables.forEach((c, i) => {
