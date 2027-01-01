@@ -78,10 +78,41 @@ A floor plan is `/api/floor-plan-stacks/`. Its floors are `/api/floor-plans/`.
 | `GET /api/floor-plans/<id>/scene/` | What the 3D room draws |
 | `GET /api/floor-plans/<id>/placeable/` | What can be placed. `q`, `kind`, `near_room`, `near_location`, `unplaced=1`, `gps=1`, `ids`, `limit` (50, at most 200) |
 | `POST /api/floor-plans/<id>/assign-rooms/` | `{"dry_run": true}` lists objects that stand in another room's area, `{"apply": [{"kind", "id"}]}` sets their room. Needs *change* on each object |
-| `POST /api/floor-plans/<id>/snap-all/` | Puts every tile on the grid. `{"dry_run": true}` only counts |
+| `POST /api/floor-plans/<id>/snap-all/` | Puts every tile on the grid. Racks and cabinets at their real size stay. `{"dry_run": true}` only counts |
+| `GET /api/floor-plans/<id>/overlaps/` | The racks that overlap at their [real size](#real-size), and the tiles drawn at another size |
+| `POST /api/floor-plans/<id>/fit-to-size/` | Gives tiles the [real size](#real-size) of their rack or cabinet |
+| `POST /api/floor-plans/<id>/line-up/` | Puts a row of racks [side by side](#real-size) |
 | `POST /api/floor-plans/<id>/back-link/` | The back button of an area or label: `kind`, `id`, `on`, `target_id`, `text`. Needs *change* on both plans |
 | `PATCH /api/floor-plans/<id>/view-defaults/` | Changes some display settings and keeps the rest. `null` removes one. At most 64 KB in all |
 | `/api/floor-tile-types/`, `/api/area-types/` | The catalogs |
+
+### Racks at their real size {#real-size}
+
+`fit-to-size/` and `line-up/` do what the buttons in the editor do. Both need *change* on the plan, write all tiles or none,
+and take `{"dry_run": true}` to only answer the new places.
+
+```json
+POST /api/floor-plans/<id>/line-up/
+{"tiles": ["<tile id>"], "keep": "start", "gap_mm": 0, "dry_run": true}
+```
+
+| Key | What it is |
+|---|---|
+| `tiles` | One tile stands for the row it is in. Several are the row, and must face the same way. At most 500 |
+| `keep` | What stays in place: `start` (the left end, or the top one of a row that runs up and down), `middle` or `end` |
+| `gap_mm` | Between two racks, 0 to 2000 |
+
+It answers `tiles`, each with `x`, `y`, `width`, `height`, `orientation` and `moved`, and `in_the_way`, each with `kind`
+(`tile`, `wall`, `door` or `edge`), `id`, `name` and the `tile` of the row that meets it. A row past the edge of the plan is
+refused, and on a grid plan one that lands on another tile.
+
+`fit-to-size/` takes `{"tiles": [...]}` and keeps the middle of each tile. A tile whose width or depth isn't known is refused.
+
+`overlaps/` needs *view*. It answers `overlaps`, each with two `tiles` and `overlap_mm`, and `other_size`, each with `width`
+and `height` as drawn and `real_width` and `real_height` in cells. Racks without a known size are left out.
+
+To place a rack at its real size, send `x`, `y`, `width` and `height` with up to 3 decimals. On a grid plan only tiles linked to
+a rack or cabinet take parts of a cell.
 
 ### Write everything in one go {#bulk}
 
@@ -158,7 +189,7 @@ id or `"new"`. `apply` is `run`, `onward` or `tray`. `"lane": null` gives the ca
 | Areas and labels | `opens_id` is a floor plan you may see, never the same one |
 | Risers | `riser`, `riser_to_id` (empty unpairs) and `riser_height_mm` on a tile |
 
-To switch a plan back to the grid with `layout_mode: "grid"`, every tile must already be on whole cells.
+To switch a plan back to the grid with `layout_mode: "grid"`, every tile but those of racks and cabinets must already be on whole cells.
 
 ## Cables and routes
 
@@ -200,7 +231,7 @@ To switch a plan back to the grid with `layout_mode: "grid"`, every tile must al
 | `POST /api/floor-plans/<id>/unlink/` | Makes a live view a copy |
 
 - A live view reads and writes the rows of its source, in the cells of the view. It has no background, grid or
-  scale of its own, and `background/`, `snap-all/` and the drawing's writes are refused.
+  scale of its own, and `background/`, `snap-all/`, `fit-to-size/`, `line-up/` and the drawing's writes are refused.
 - To write one row through a view, add `?via=<view id>` to that row's endpoint. A row that crosses the edge
   (`crosses_edge`) can only be changed on the source.
 

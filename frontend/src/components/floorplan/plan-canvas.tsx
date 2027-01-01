@@ -34,6 +34,8 @@ import { LinkedObjectLink } from "./linked-object-link"
 import { OutlinePanel, OutlinePreview } from "./outline-tool"
 import type { OutlineDetect } from "./outline-tool"
 import { isLiveView, viewBackgroundFrame, viewMask } from "./snapshot"
+import { LineUpPreview } from "./line-up-row"
+import type { LineUp } from "./line-up-row"
 import { SelectionBar } from "./selection-bar"
 import { TilePopover, shownCard } from "./tile-popover"
 import type { useTilePopover } from "./tile-popover"
@@ -106,6 +108,8 @@ export function PlanCanvas({
   onDropRows,
   selectionToolbar,
   overlays,
+  lineUp,
+  onLineUp,
   onSnapshotRect,
   onSnapshotShape,
   lockedIds,
@@ -152,6 +156,9 @@ export function PlanCanvas({
   onSnapshotRect?: FloorCanvasProps["onSnapshotRect"]
   /** Edit: "Snapshot this room…" on an area's menu. */
   onSnapshotShape?: FloorCanvasProps["onSnapshotShape"]
+  /** Line up row, while it is open: its new places are drawn. */
+  lineUp?: LineUp | null
+  onLineUp?: (ids: string[]) => void
   /** A live view's rows crossing its edge: shown, not editable here. */
   lockedIds?: ReadonlySet<string>
   /** Edit: rows dragged from the Place picker or the unplaced list. */
@@ -352,6 +359,8 @@ export function PlanCanvas({
         }}
         onHoverTile={popover.onHover}
         onChangeTile={changeTileGuarded}
+        onFitToSize={edits.fitToSize}
+        onLineUp={onLineUp}
         onMoveSelection={moveSelectionBy}
         onGestureStart={draft.beginGesture}
         onGestureEnd={draft.endGesture}
@@ -505,6 +514,7 @@ export function PlanCanvas({
         worldOverlay={
           <>
             {outline && <OutlinePreview od={outline} />}
+            {lineUp && <LineUpPreview plan={lineUp.plan} />}
             {calibration.active && cad.drawing && (
               <CalibrateMarks
                 drawing={cad.drawing}
@@ -572,7 +582,7 @@ export function PlanCanvas({
           onClose={() => setDrawingOpen(false)}
         />
       )}
-      {canEdit && mode === "layout" && multiSel.size > 0 && (
+      {canEdit && mode === "layout" && multiSel.size > 0 && !lineUp && (
         <SelectionBar
           multiSel={multiSel}
           setMultiSel={setMultiSel}
@@ -589,6 +599,9 @@ export function PlanCanvas({
             areas,
           }}
           setMounting={edits.setMounting}
+          fitToSize={edits.fitToSize}
+          onLineUp={onLineUp}
+          plan={plan}
         />
       )}
       <CanvasHints

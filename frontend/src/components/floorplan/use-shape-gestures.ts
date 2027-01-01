@@ -2,7 +2,8 @@ import { useRef, useState } from "react"
 
 import type { FloorPlan, FloorPlanTile } from "@/lib/api"
 
-import { CELL } from "./canvas-geometry"
+import { CELL, tileTakesFloor } from "./canvas-geometry"
+import { isRackTile, snapToRack } from "./real-size"
 import {
   boxBounds,
   moveShapePatch,
@@ -57,6 +58,9 @@ type Gesture =
 
 /** Screen pixels a snap reaches. */
 const SNAP_PX = 8
+/** How near (cells) a rack on a grid plan clicks onto its neighbour: half a
+ * cell, because else the grid takes it. */
+const RACK_REACH = 0.5
 /** A click that moved less than this many pixels is a click. */
 const CLICK_PX = 5
 /** A rectangle drawn smaller than this (cells) is a click: a default area. */
@@ -69,7 +73,9 @@ const DEFAULT_AREA = 3
  * selected; dragging a polygon's points. Every edit goes through the
  * page's draft (one undo step per gesture). Snapping: a grid plan settles
  * shapes on half cells, a free plan pulls them onto grid lines; both pull
- * edges onto other shapes' edges and middles. Alt turns snapping off.
+ * edges onto other shapes' edges and middles. A rack or cabinet first clicks
+ * onto the side of the rack beside it, fronts in line. Alt turns snapping
+ * off.
  */
 export function useShapeGestures({
   svgRef,
@@ -272,7 +278,8 @@ export function useShapeGestures({
     return true
   }
 
-  /** A press on a tile of a free plan: select it and drag it smoothly. */
+  /** A press on a tile that moves smoothly: any on a free plan, a rack or
+   * cabinet on a grid plan too. */
   const tileDown = (tile: FloorPlanTile, e: React.PointerEvent) => {
     startMove({ kind: "tile", id: tile.id }, e)
   }
@@ -301,6 +308,53 @@ export function useShapeGestures({
       keep,
       lines: linesExcept(target),
       moved: false,
+    }
+  }
+
+  /** Where a dragged rack or cabinet snaps: beside the rack next to it, else
+   * - on a grid plan - with its nearest edge on a grid line. Null leaves it
+   * to the lines every tile of a free plan snaps to. */
+  const rackSnap = (
+    d: Extract<Gesture, { type: "move" }>,
+    dx: number,
+    dy: number
+  ): {
+    dx: number
+    dy: number
+    guides: { x: number | null; y: number | null } | null
+  } | null => {
+    const t = d.target.kind === "tile" ? tileById(d.target.id) : undefined
+    if (!t || !isRackTile(t)) return null
+    const b0 = boxBounds(tileBox(t))
+    // Where the drag began, as the tile stores it.
+    const x0 = t.x + d.bounds.minX - b0.minX
+    const y0 = t.y + d.bounds.minY - b0.minY
+    const beside = snapToRack(
+      t,
+      { x: x0 + dx, y: y0 + dy },
+      tiles.filter(tileTakesFloor),
+      free ? (SNAP_PX * 1.5) / (CELL * zoom) : RACK_REACH
+    )
+    if (beside)
+      return {
+        dx: beside.x - x0,
+        dy: beside.y - y0,
+        guides: tileBox(t).rotation
+          ? null
+          : beside.upright
+            ? { x: null, y: beside.line }
+            : { x: beside.line, y: null },
+      }
+    if (free) return null
+    const onLine = (from: number, size: number) => {
+      const lo = Math.round(from) - from
+      const hi = Math.round(from + size) - (from + size)
+      return Math.abs(hi) < Math.abs(lo) - 1e-6 ? hi : lo
+    }
+    return {
+      dx: dx + onLine(x0 + dx, t.width),
+      dy: dy + onLine(y0 + dy, t.height),
+      guides: null,
     }
   }
 
@@ -381,7 +435,12 @@ export function useShapeGestures({
       if (!d.moved && Math.hypot(dx, dy) * CELL * zoom < 2) return true
       d.moved = true
       const forShape = d.target.kind === "shape"
-      if (!e.altKey) {
+      const rack = e.altKey ? null : rackSnap(d, dx, dy)
+      if (rack) {
+        dx = rack.dx
+        dy = rack.dy
+        setGuides(rack.guides)
+      } else if (!e.altKey) {
         const s = snapBounds(
           {
             minX: d.bounds.minX + dx,

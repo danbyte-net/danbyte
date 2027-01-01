@@ -10,6 +10,7 @@ from __future__ import annotations
 from django.db.models import Prefetch
 
 from .face_ports import effective_image_ports
+from .real_size import outer_mm
 
 # Every relation of a rack's devices that ``device_geo`` reads.
 RACK_DEVICE_LOOKUPS = (
@@ -229,17 +230,6 @@ def racked_device_geo(d, img, feed_types, viewable_types) -> dict:
         d, type_viewable=bool(dt and dt.id in viewable_types), load_parts=False
     )
     return geo
-
-
-def _outer(r, field: str):
-    """The rack's outer size in mm: its own, else its rack type's (a rack
-    made without the form, which copies them, still draws its model's
-    size), else null (the room's default)."""
-    own = getattr(r, field)
-    if own is not None:
-        return own
-    rt = r.rack_type if r.rack_type_id else None
-    return getattr(rt, field, None) if rt is not None else None
 
 
 #: A resolved pathway's fields the 3D views read (api.rack_pathways).
@@ -498,8 +488,8 @@ def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) 
         "starting_unit": r.starting_unit,
         "desc_units": r.desc_units,
         "width": r.width,
-        "outer_width_mm": _outer(r, "outer_width_mm"),
-        "outer_depth_mm": _outer(r, "outer_depth_mm"),
+        "outer_width_mm": outer_mm(r, "outer_width_mm"),
+        "outer_depth_mm": outer_mm(r, "outer_depth_mm"),
         "look": rack_look_geo(r, look_ctx),
         "devices": [
             racked_device_geo(d, img, feed_types, viewable_types)
@@ -515,13 +505,14 @@ def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) 
 
 def cabinet_geo(c, device_count: int) -> dict:
     """A cabinet as a closed box: the room shows the enclosure, not its
-    plate. An unrecorded outer size is the plate plus 50 mm, 200 mm deep."""
+    plate. A size neither it nor its type records is the plate plus 50 mm,
+    200 mm deep."""
     return {
         "id": str(c.id),
         "name": c.name,
-        "outer_width_mm": c.outer_width_mm or c.inner_width_mm + 50,
-        "outer_height_mm": c.outer_height_mm or c.inner_height_mm + 50,
-        "outer_depth_mm": c.outer_depth_mm or 200,
+        "outer_width_mm": outer_mm(c, "outer_width_mm") or c.inner_width_mm + 50,
+        "outer_height_mm": outer_mm(c, "outer_height_mm") or c.inner_height_mm + 50,
+        "outer_depth_mm": outer_mm(c, "outer_depth_mm") or 200,
         "device_count": device_count,
     }
 

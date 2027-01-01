@@ -68,7 +68,14 @@ import { ConnectCablesPanel, connectable } from "./connect-cables"
 import type { ConnectApply, ConnectSource } from "./connect-cables"
 import { AreaLegend, areaLegendEntries, areaTypesInUse } from "./area-legend"
 import { DocumentRoutesPanel } from "./document-routes-panel"
-import { UnroutedChip } from "./unrouted-chip"
+import {
+  LineUpCard,
+  OverlapChip,
+  overlappingRow,
+  useLineUp,
+} from "./line-up-row"
+import { rackOverlaps } from "./real-size"
+import { CHIP_ROW, UnroutedChip } from "./unrouted-chip"
 import { CELL } from "./floor-canvas"
 import type { FloorCanvasApi, FloorCanvasProps } from "./floor-canvas"
 import {
@@ -491,6 +498,39 @@ export function FloorPlanEditor({
     plan,
     enabled: editing && !view3d,
   })
+  // Racks and cabinets that overlap at their real size, and Line up row. A
+  // live view's edge rows are not moved here.
+  const overlaps = useMemo(
+    () => (plan ? rackOverlaps(tiles, plan) : []),
+    [tiles, plan]
+  )
+  const overlapRow = useMemo(
+    () =>
+      plan && editing && overlaps.length
+        ? overlappingRow(
+            overlaps,
+            tiles.filter((t) => !lockedIds.has(t.id)),
+            plan
+          )
+        : [],
+    [plan, editing, overlaps, tiles, lockedIds]
+  )
+  const draftWalls = useMemo(
+    () => structureLists(ed.structure).walls,
+    [ed.structure]
+  )
+  const { lineUp, open: setLineUpRow } = useLineUp({
+    tiles,
+    walls: draftWalls,
+    plan,
+    enabled: editing && !view3d && ed.mode === "layout",
+    onApply: edits.applyPatches,
+  })
+  const openLineUp = (ids: string[]) =>
+    setLineUpRow(ids.filter((id) => !lockedIds.has(id)))
+  // The corner where the chips sit has something of its own already.
+  const cornerTaken =
+    (view3d && ed.show3dHint) || (!showObjects && hiddenCount(hidden) > 0)
   const takeMountOffer = () => {
     if (!mountOffer) return
     edits.setMounting(mountOffer.tileIds, {
@@ -1726,11 +1766,31 @@ export function FloorPlanEditor({
                 cables={drawnCablePaths}
                 onDocument={mayRoute ? goDocRoutes : undefined}
                 raised={
-                  (view3d && ed.show3dHint) ||
-                  (!showObjects && hiddenCount(hidden) > 0)
+                  cornerTaken
+                    ? overlaps.length
+                      ? 2
+                      : 1
+                    : overlaps.length
+                      ? 1
+                      : 0
                 }
               />
             )}
+          <OverlapChip
+            overlaps={overlaps}
+            tiles={tiles}
+            onLineUp={
+              editing && !view3d && overlapRow.length > 1 && !lineUp
+                ? () => {
+                    if (ed.mode !== "layout") selectTool("select")
+                    openLineUp(overlapRow)
+                    const first = tiles.find((t) => t.id === overlapRow[0])
+                    if (first) canvasApi.current?.focusTile(first)
+                  }
+                : undefined
+            }
+            className={cornerTaken ? CHIP_ROW[1] : undefined}
+          />
           {aligned && (
             <LevelPanel
               stack={stackData}
@@ -1940,9 +2000,18 @@ export function FloorPlanEditor({
                   />
                 ) : undefined
               }
+              lineUp={lineUp}
+              onLineUp={openLineUp}
               overlays={
                 editing ? (
                   <>
+                    {lineUp && (
+                      <LineUpCard
+                        lineUp={lineUp}
+                        tiles={tiles}
+                        walls={draftWalls}
+                      />
+                    )}
                     {structure.linkChoice &&
                       walls.some((w) =>
                         structure.linkChoice!.pairs.some(
@@ -1985,7 +2054,7 @@ export function FloorPlanEditor({
                         onDismiss={() => setFitDismissed(fitArea.key)}
                       />
                     )}
-                    {afterPlace && !placeCablesOpen && !connect && (
+                    {afterPlace && !lineUp && !placeCablesOpen && !connect && (
                       <AfterPlacingCard
                         room={afterPlace.room}
                         mount={
@@ -2020,7 +2089,7 @@ export function FloorPlanEditor({
                         onDismiss={() => setAfterPlace(null)}
                       />
                     )}
-                    {!afterPlace && !reroute && mountOffer && (
+                    {!afterPlace && !lineUp && !reroute && mountOffer && (
                       <MountOfferCard
                         offer={mountOffer}
                         onMount={takeMountOffer}
@@ -2028,6 +2097,7 @@ export function FloorPlanEditor({
                       />
                     )}
                     {!afterPlace &&
+                      !lineUp &&
                       !reroute &&
                       !mountOffer &&
                       reroutePrompt && (
@@ -2214,6 +2284,8 @@ export function FloorPlanEditor({
             edits={edits}
             structure={structure}
             prefs={prefs}
+            overlaps={overlaps}
+            onLineUp={view3d ? undefined : openLineUp}
             shapeEdits={shapeEdits}
             trays={trays}
             walls={walls}

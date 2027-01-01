@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowDown,
@@ -6,6 +7,8 @@ import {
   ArrowUp,
   PanelRight,
   RotateCw,
+  Rows3,
+  Scaling,
   Trash2,
   Waypoints,
 } from "lucide-react"
@@ -17,6 +20,7 @@ import type {
   CameraAim,
   DeviceRole,
   FloorPlanLinkKind,
+  FloorPlanPlaceable,
   FloorPlanRiserOption,
   FloorPlanTile,
   FloorTileStatus,
@@ -86,7 +90,9 @@ export function TileInspector({
   onRotate,
   onSetFacing,
   free = false,
+  overlaps,
   onFit,
+  onLineUp,
   onDelete,
   onOpenContents,
   gesture,
@@ -115,8 +121,13 @@ export function TileInspector({
   onSetFacing: (deg: number) => void
   /** A free plan: the tile turns to any whole degree. */
   free?: boolean
-  /** Size the tile to what it links to, in cells. */
-  onFit: (size: { width: number; height: number }) => void
+  /** The racks it overlaps at its real size. */
+  overlaps?: readonly { id: string; name: string; mm: number }[]
+  /** Give the tile its object's real size; absent when it has it, or when
+   * the size is not known. */
+  onFit?: () => void
+  /** Line up the row it stands in; absent when it stands alone. */
+  onLineUp?: () => void
   onDelete: () => void
   onOpenContents?: () => void
 }) {
@@ -140,11 +151,9 @@ export function TileInspector({
       },
     })
   }
-  // A just-picked object's name, once known: the tile's label falls back to
-  // it before the plan is saved, as it does after.
-  const setLinkedName = (name: string) => {
-    if (tile.linked) onChange({ linked: { ...tile.linked, name } })
-  }
+  // A just-picked rack's or cabinet's name and size, once known: the tile's
+  // label falls back to the name before the plan is saved, as it does after.
+  useLinkedDetails(tile, planId, (linked) => onChange({ linked }))
 
   return (
     <aside className="flex w-72 shrink-0 flex-col gap-4 overflow-y-auto border-l border-border p-4">
@@ -283,6 +292,41 @@ export function TileInspector({
         </Field>
       )}
 
+      {(!!overlaps?.length || onFit || onLineUp) && (
+        <Field label="Size">
+          <div className="grid gap-2">
+            {overlaps?.map((o) => (
+              <p key={o.id} className="flex min-w-0 text-sm">
+                <span className="truncate">Overlaps {o.name}</span>
+                <span className="whitespace-nowrap">
+                  &nbsp;by <span className="num">{o.mm}</span> mm
+                </span>
+              </p>
+            ))}
+            {onFit && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={onFit}
+              >
+                <Scaling className="h-3.5 w-3.5" /> Fit to size
+              </Button>
+            )}
+            {onLineUp && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={onLineUp}
+              >
+                <Rows3 className="h-3.5 w-3.5" /> Line up row…
+              </Button>
+            )}
+          </div>
+        </Field>
+      )}
+
       <Field label="Label" hint="Overrides the linked object's name">
         <Input
           value={tile.label}
@@ -357,10 +401,7 @@ export function TileInspector({
           <CabinetLinkField
             tile={tile}
             siteId={siteId}
-            cellMm={cellMm}
             onPick={(id) => setLink("cabinet", id)}
-            onName={setLinkedName}
-            onFit={onFit}
           />
         ) : (
           <LinkTargetPicker
@@ -402,6 +443,43 @@ export function TileInspector({
       </div>
     </aside>
   )
+}
+
+/** Fill in what a just-picked link doesn't carry yet: a rack's or cabinet's
+ * name and its real size. */
+function useLinkedDetails(
+  tile: FloorPlanTile,
+  planId: string,
+  onLinked: (linked: NonNullable<FloorPlanTile["linked"]>) => void
+) {
+  const l = tile.linked
+  const wanted =
+    l &&
+    !l.hidden &&
+    l.id &&
+    (l.kind === "rack" || l.kind === "cabinet") &&
+    l.size_mm === undefined
+      ? l
+      : null
+  const q = useQuery({
+    queryKey: ["floor-plan-placeable", planId, "size", wanted?.id],
+    queryFn: () =>
+      api<{ results: FloorPlanPlaceable[] }>(
+        `/api/floor-plans/${planId}/placeable/?ids=${wanted!.id}&kind=${wanted!.kind}`
+      ),
+    enabled: !!wanted,
+    staleTime: 60_000,
+  })
+  const row = q.data?.results.find((r) => r.id === wanted?.id)
+  useEffect(() => {
+    if (wanted && row)
+      onLinked({
+        ...wanted,
+        name: wanted.name || row.name,
+        size_mm: row.size_mm ?? null,
+      })
+    // Once per answer: the patched link has its size and asks no more.
+  }, [row?.id, wanted?.id])
 }
 
 /** A riser: cables leave this floor through it, to the riser it pairs

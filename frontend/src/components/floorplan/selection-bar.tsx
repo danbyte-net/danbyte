@@ -8,7 +8,12 @@ import {
   X,
 } from "lucide-react"
 
-import type { DeviceRole, FloorPlanTile, FloorTileTypeOption } from "@/lib/api"
+import type {
+  DeviceRole,
+  FloorPlan,
+  FloorPlanTile,
+  FloorTileTypeOption,
+} from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { BarTip } from "@/components/map-toolbar"
@@ -30,6 +35,7 @@ import { canMount } from "./mounting"
 import type { Mounting } from "./mounting"
 import { MountingFields } from "./mounting-fields"
 import type { MountTarget } from "./mounting-fields"
+import { fitToSizeRect, rowTiles } from "./real-size"
 import type { EditTile } from "./use-plan-edit-state"
 
 /** The bulk bar over a multi-selection: facing, turn, type, mounting and delete for
@@ -46,6 +52,9 @@ export function SelectionBar({
   deleteTile,
   mountTarget,
   setMounting,
+  fitToSize,
+  onLineUp,
+  plan,
 }: {
   multiSel: Set<string>
   setMultiSel: (next: Set<string>) => void
@@ -59,8 +68,13 @@ export function SelectionBar({
   /** What the selection may hang on. */
   mountTarget: MountTarget
   setMounting: (ids: string[], change: Mounting) => void
+  fitToSize: (ids: string[]) => void
+  onLineUp?: (ids: string[]) => void
+  plan: FloorPlan
 }) {
   const hangable = tiles.filter((t) => multiSel.has(t.id) && canMount(t))
+  const fits = tiles.filter((t) => multiSel.has(t.id) && fitToSizeRect(t, plan))
+  const lineRow = rowTiles([...multiSel], tiles, plan)
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
       <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-border bg-popover px-2 py-1.5 text-popover-foreground shadow-lg">
@@ -170,6 +184,26 @@ export function SelectionBar({
               />
             </PopoverContent>
           </Popover>
+        )}
+        {fits.length > 0 && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => fitToSize(fits.map((t) => t.id))}
+          >
+            Fit to size
+          </Button>
+        )}
+        {onLineUp && lineRow.length > 1 && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => onLineUp(lineRow)}
+          >
+            Line up row…
+          </Button>
         )}
         <span className="h-4 w-px bg-border" />
         <Button
