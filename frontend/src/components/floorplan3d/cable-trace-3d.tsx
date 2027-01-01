@@ -1522,7 +1522,7 @@ export function CablesLayer({
    * lines past it (the motion cull keeps orbiting smooth either way). */
   look?: "auto" | "tubes" | "lines"
   selectedId: string | null
-  onSelect: (cableId: string) => void
+  onSelect: (cableId: string, at?: [number, number, number]) => void
   /** Cables another layer draws (a switch stack's, stack-scene). */
   skip?: ReadonlySet<string>
   /** Where the racks' cable ways leave them (`roomWayExits`): runs with a

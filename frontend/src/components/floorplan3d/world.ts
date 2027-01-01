@@ -24,6 +24,7 @@ import type { RackMountInfo } from "@/lib/rack-mount"
 
 import type { Mounting } from "../floorplan/mounting"
 import { raisedContains } from "../floorplan/raised-floor-shape"
+import { nearestSegment } from "../floorplan/structure"
 import type { SceneLook } from "./rack-kit-math"
 import type { ManagerPart } from "./rack-managers"
 import type { ScenePathway, SceneCord, SceneWay } from "./way-geometry"
@@ -541,6 +542,31 @@ export function trayElevationM(
   if (tray.level === "underfloor") return -mm(underfloorMM(areas, tray.points))
   if (tray.level === "floor") return 0
   return mm(plan.ceiling_mm - OVERHEAD_DROP_MM)
+}
+
+/** How far from a tray's middle, and under and over its floor, a cable
+ * still lies in it (m). */
+const IN_TRAY_M = { side: 0.4, under: 0.1, over: 0.45 }
+
+/** The tray that the point lies in, the nearest of them, or null. */
+export function trayAt(
+  plan: Pick<ScenePayload["plan"], "ceiling_mm" | "cell_mm">,
+  trays: readonly SceneTray[],
+  areas: SceneRaisedFloor[] | undefined,
+  [x, y, z]: readonly [number, number, number]
+): string | null {
+  const cell = mm(plan.cell_mm)
+  let best: { id: string; off: number } | null = null
+  for (const t of trays) {
+    const up = y - trayElevationM(plan, t, areas)
+    if (up < -IN_TRAY_M.under || up > IN_TRAY_M.over) continue
+    const near = nearestSegment(t.points, [x / cell, z / cell])
+    if (!near) continue
+    const off = near.dist * cell
+    const side = t.width_mm ? mm(t.width_mm) / 2 + 0.05 : IN_TRAY_M.side
+    if (off <= side && (!best || off < best.off)) best = { id: t.id, off }
+  }
+  return best?.id ?? null
 }
 
 /** Top panel thickness. Shared with the rack shell so the cabinet's height

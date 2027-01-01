@@ -45,6 +45,7 @@ import { useCameraMode } from "@/lib/camera-mode"
 import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { BarButton, BarIconButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
+import { cn } from "@/lib/utils"
 import { Checkbox } from "@/components/ui/checkbox"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
@@ -130,6 +131,7 @@ import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
 import { aimedScene } from "@/components/floorplan/hand-view"
 import { isMounted } from "../floorplan/mounting"
+import { TrayCut } from "../floorplan/tray-end"
 import { useLookThrough } from "./look-through"
 import { MountsLayer } from "./mount-hardware"
 import { cameraEyes, hungView } from "./mount-pose"
@@ -169,6 +171,7 @@ import {
   type ScenePayload,
   type SceneTile,
   type SceneTray,
+  trayAt,
   trayElevationM,
 } from "./world"
 
@@ -1850,10 +1853,16 @@ export default function FloorScene3D({
               skip={stackCables}
               exits={wayExits}
               dimOthers={wayPicked}
-              onSelect={(id) => {
+              onSelect={(id, at) => {
                 setSelection(null)
                 setStructSel(null)
-                setTraySel(null)
+                // Pressed in a tray: the tray cut through there, to reach the
+                // cables in the middle of a bundle.
+                setTraySel(
+                  at && !edit
+                    ? trayAt(plan, data.trays, data.raised_floors, at)
+                    : null
+                )
                 setCableSel(id)
                 onOpenCable?.(id)
               }}
@@ -2047,9 +2056,10 @@ export default function FloorScene3D({
           planId={planId}
           tray={data.trays.find((t) => t.id === traySel) ?? null}
           onPickCable={(id) => {
-            setTraySel(null)
             setCableSel(id)
+            onOpenCable?.(id)
           }}
+          chosen={cableSel}
           onOpenLanes={onOpenLanes}
           onClose={() => setTraySel(null)}
         />
@@ -2256,11 +2266,14 @@ export default function FloorScene3D({
 function TrayHud({
   planId,
   tray,
+  chosen,
   onPickCable,
   onOpenLanes,
   onClose,
 }: {
   planId: string
+  /** The cable that is chosen in the room. */
+  chosen: string | null
   tray: SceneTray | null
   onOpenLanes?: (trayId: string) => void
   onPickCable: (cableId: string) => void
@@ -2272,7 +2285,7 @@ function TrayHud({
   )
   if (!tray) return null
   return (
-    <div className="absolute top-3 left-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
+    <div className="absolute top-3 left-3 w-96 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
       <div className="flex items-center gap-2">
         {tray.color && (
           <span
@@ -2281,13 +2294,25 @@ function TrayHud({
           />
         )}
         <span className="min-w-0 flex-1 text-[13px] font-semibold break-words">
-          {tray.name || "Cable tray"}
+          <Link to="/cable-trays/$id" params={{ id: tray.id }} className="link">
+            {tray.name || "Cable tray"}
+          </Link>
         </span>
         <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
           {carried.length} {carried.length === 1 ? "cable" : "cables"}
         </span>
       </div>
-      <div className="mt-2 grid gap-0.5 text-[12px]">
+      {carried.length > 0 && (
+        <div className="mt-2">
+          <TrayCut
+            tray={tray.id}
+            name={tray.name || "Cable tray"}
+            chosen={chosen}
+            onPress={onPickCable}
+          />
+        </div>
+      )}
+      <div className="mt-2 grid max-h-40 gap-0.5 overflow-y-auto text-[12px]">
         {carried.length === 0 ? (
           <span className="text-muted-foreground">
             Nothing routed through this tray yet - a cable follows it once its
@@ -2299,7 +2324,10 @@ function TrayHud({
               key={c.id}
               type="button"
               onClick={() => onPickCable(c.id)}
-              className="flex items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-muted/60"
+              className={cn(
+                "flex items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-muted/60",
+                c.id === chosen && "bg-muted"
+              )}
             >
               {c.color && (
                 <span

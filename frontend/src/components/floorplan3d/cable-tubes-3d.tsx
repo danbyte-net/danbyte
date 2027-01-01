@@ -275,7 +275,8 @@ export function MergedCables({
   /** How far they step back, or null. */
   dim: number | null
   order: number
-  onSelect: (cableId: string) => void
+  /** With where it was pressed (m). */
+  onSelect: (cableId: string, at?: [number, number, number]) => void
 }) {
   const invalidate = useThree((s) => s.invalidate)
   const [hovered, setHovered] = useState<string | null>(null)
@@ -498,7 +499,7 @@ export function MergedCables({
           const id = at(e)
           if (!id) return
           e.stopPropagation()
-          onSelect(id)
+          onSelect(id, e.point.toArray())
         }}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => {
           e.stopPropagation()
