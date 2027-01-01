@@ -42,6 +42,8 @@ BOOKKEEPING: dict[str, frozenset[str]] = {k: frozenset(v) for k, v in {
     "api.floorplancablepath": ("computed_at", "stale"),
     "api.floorplandrawing": ("processed_at",),
     "api.floorplanmap": ("captured_at",),
+    # A copy of what its type gave; the values themselves are logged.
+    "api.floorplantray": ("type_values",),
     "api.ipaddress": ("last_seen",),
     "api.installedsoftware": ("last_seen",),
     "api.modelpack": ("progress", "report", "result"),

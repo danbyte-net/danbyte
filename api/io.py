@@ -1416,3 +1416,9 @@ def register_builtins() -> None:
         m.VMInterface, ComponentIOHandler, natural_key=["vm", "name"], parent="vm",
         fk_scopes=l2("vm", "parent"), list_columns=("tagged_vlans",),
     ))
+    # A cable tray by its plan and name (#645). Its run and lanes go by the
+    # API: the file has the tray's own values.
+    register_io(_handler(
+        m.FloorPlanTray, ComponentIOHandler, natural_key=["floor_plan", "name"],
+        parent="floor_plan",
+    ))

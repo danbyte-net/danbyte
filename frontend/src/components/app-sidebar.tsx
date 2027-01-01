@@ -27,6 +27,7 @@ import {
   CircleUserRound,
   Clock,
   Cloud,
+  Columns3,
   Contact,
   Container,
   CircuitBoard,
@@ -856,6 +857,12 @@ export const sections: NavSection[] = [
             objectType: "cabletype",
           },
           {
+            title: "Tray types",
+            url: "/tray-types",
+            icon: ArrowDownUp,
+            objectType: "traytype",
+          },
+          {
             title: "Pluggables",
             url: "/pluggables",
             icon: Plug,
@@ -936,6 +943,12 @@ export const sections: NavSection[] = [
             url: "/cables",
             icon: CableIcon,
             objectType: "cable",
+          },
+          {
+            title: "Cable trays",
+            url: "/cable-trays",
+            icon: Columns3,
+            objectType: "floorplantray",
           },
           {
             title: "Fibre cables",

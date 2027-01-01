@@ -84,6 +84,7 @@ describe("app sidebar sections", () => {
           "/device-types",
           "/module-types",
           "/cable-types",
+          "/tray-types",
           "/pluggables",
           "/platforms",
           "/platform-groups",
@@ -106,6 +107,7 @@ describe("app sidebar sections", () => {
         [
           "/interfaces",
           "/cables",
+          "/cable-trays",
           "/fiber-cables",
           "/device-dependencies",
           "/port-reservations",

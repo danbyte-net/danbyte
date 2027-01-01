@@ -61,6 +61,7 @@ from .models import (
     FloorPlan, FloorPlanDrawing, FloorPlanRaisedFloorArea, FloorPlanStack, FloorPlanTile,
     FloorPlanTray,
     TrayLaneSet,
+    TrayType,
     AreaType, FloorPlanArea, FloorPlanLabel, FloorPlanWall, FloorTileType, FrontPort,
     SensitivityLabel,
     FrontPortTemplate, InterfaceTemplate,
@@ -15068,6 +15069,91 @@ class _CableMembersMixin:
         return attrs
 
 
+class TrayTypeMiniSerializer(NumIdModelSerializer):
+    class Meta:
+        model = TrayType
+        fields = ["id", "name"]
+
+
+class TrayTypeSerializer(OwningSiteSerializerMixin, ObjectPermsSerializerMixin,
+                         CustomFieldsSerializerMixin, TaggableSerializerMixin,
+                         NumIdModelSerializer):
+    """A tray type. What it leaves empty, a tray of the type keeps as it is.
+    See :mod:`api.tray_types`."""
+
+    cf_model = "traytype"
+    list_columns_exclude = ("lanes",)
+
+    level_display = ChoiceLabelField("level")
+    tags = TagSerializer(many=True, read_only=True)
+    tag_ids = TenantScopedPrimaryKeyRelatedField(
+        source="tags", queryset=Tag.objects.all(),
+        write_only=True, required=False, many=True,
+    )
+    lanes = serializers.JSONField(
+        required=False,
+        help_text="From left to right, `[{id?, name, width_mm, takes, tag, lay, bundle_size, "
+        "divider}]`, as in tray-lane-sets/. Empty: the type says nothing about lanes.",
+    )
+    tray_count = serializers.SerializerMethodField()
+
+    def get_tray_count(self, obj) -> int:
+        v = getattr(obj, "tray_count_annotated", None)
+        return v if v is not None else _visible_count(self, obj, "trays")
+
+    def validate_lanes(self, v):
+        from api.views import _get_active_tenant
+
+        from .tray_lanes import clean_lanes
+
+        request = self.context.get("request")
+        try:
+            lanes = clean_lanes(
+                v, _get_active_tenant(request) if request else None,
+                request.user if request else None,
+                self.instance.lanes if self.instance is not None else ())
+        except serializers.ValidationError as e:
+            raise serializers.ValidationError(e.detail["lanes"]) from None
+        return [{**x, "optional": False, "bundles": []} for x in lanes]
+
+    def _take_default(self, attrs) -> None:
+        """Only one type is the default of a site: the one before it lets go
+        (``TrayType.save``), which needs the right to change it."""
+        from auth_api import rbac
+
+        def value(name):
+            return attrs[name] if name in attrs else getattr(self.instance, name, None)
+
+        request = self.context.get("request")
+        if not value("is_default") or request is None:
+            return
+        site = value("owning_site")
+        tenant = value("tenant")
+        now = TrayType.objects.filter(tenant=tenant, owning_site=site, is_default=True).exclude(
+            pk=getattr(self.instance, "pk", None)).first()
+        if now is not None and not rbac.can_act_on(
+                request.user, tenant, "traytype", "change", now):
+            raise serializers.ValidationError(
+                {"is_default": "You may not change the type that is the default now."})
+
+    def create(self, validated_data):
+        self._take_default(validated_data)
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        self._take_default(validated_data)
+        return super().update(instance, validated_data)
+
+    class Meta:
+        model = TrayType
+        fields = ["id", "numid", "name", "kind", "color", "level", "level_display",
+                  "width_mm", "side_height_mm", "capacity", "lanes", "is_default",
+                  "description", "tray_count", "owning_site", "owning_site_id",
+                  "tags", "tag_ids", "custom_fields", "permissions",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "numid", "created_at", "updated_at"]
+
+
 class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
     """A tray/conduit run on a plan. Cables are assigned manually in v1 -
     the tray lists the physical cables routed through it (the ones the reader
@@ -15097,6 +15183,19 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
         "simply all lanes of its run. Empty: all of them.",
     )
 
+    tray_type = TrayTypeMiniSerializer(read_only=True)
+    tray_type_id = TenantScopedPrimaryKeyRelatedField(
+        source="tray_type", queryset=TrayType.objects.all(), write_only=True,
+        required=False, allow_null=True,
+        help_text="Copies what the type has onto the tray, but for the values sent with it. "
+        "A new tray without it gets the default type; null is no type.",
+    )
+    replace_lanes = serializers.BooleanField(
+        write_only=True, required=False,
+        help_text="With `tray_type_id`: give the run the type's lanes also when it has lanes "
+        "of its own.",
+    )
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_lane_set(self, obj):
         s = obj.lane_set
@@ -15110,6 +15209,8 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
         from .tray_lanes import clean_listed
 
         attrs = super().validate(attrs)
+        if self.instance is None and self.context.get("floor_plan") is not None:
+            attrs.setdefault("floor_plan", self.context["floor_plan"])
         if "lane_set" not in attrs and "lanes" not in attrs:
             return attrs
         now = self.instance.lane_set if self.instance is not None else None
@@ -15133,19 +15234,52 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
         return attrs
 
     def create(self, validated_data):
+        from . import tray_types
         from .tray_lanes import adopt
 
+        replace = validated_data.pop("replace_lanes", False)
+        asked = "tray_type" in validated_data
+        if not asked:
+            validated_data["tray_type"] = tray_types.default_for(validated_data["floor_plan"])
+        tray_type = validated_data["tray_type"]
+        if tray_type is not None:
+            tray_types.fill_in(validated_data, tray_type)
         with transaction.atomic():
             tray = super().create(validated_data)
             adopt(tray)
+            if tray_type is not None:
+                # A tray that joins a run nobody asked about leaves it alone.
+                self._give_lanes(tray, tray_type, replace=replace, alone=not asked,
+                                 own={tray.pk})
         return tray
+
+    def _give_lanes(self, tray, tray_type, **how) -> None:
+        from api.views import _get_active_tenant
+
+        from .tray_types import give_lanes
+
+        request = self.context.get("request")
+        give_lanes([tray], tray_type, getattr(request, "user", None),
+                   _get_active_tenant(request) if request else tray.floor_plan.tenant, **how)
+        tray.refresh_from_db(fields=["lane_set", "lanes", "lanes_reversed", "updated_at"])
 
     def update(self, instance, validated_data):
         """The devices mounted on the tray move with it, but the ones the
         same save places (``placed_tiles`` in the context)."""
         from .mounting import follow_tray
         from .tray_lanes import adopt
+        from .tray_types import fill_in
 
+        replace = validated_data.pop("replace_lanes", False)
+        was = instance.type_values
+        new_type = validated_data.get("tray_type")
+        if "tray_type" in validated_data:
+            if new_type is None:
+                validated_data["type_values"] = None
+            elif new_type.pk != instance.tray_type_id:
+                fill_in(validated_data, new_type)
+            elif not replace:
+                new_type = None
         old = list(instance.points or [])
         before = (old, instance.level, instance.elevation_mm, instance.lane_set_id)
         with transaction.atomic():
@@ -15153,6 +15287,9 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
             if before != (tray.points, tray.level, tray.elevation_mm, tray.lane_set_id) \
                     and (tray.lane_set_id or not before[3]):
                 adopt(tray)
+            # A bulk edit gives the lanes once all its trays have the type.
+            if new_type is not None and not self.context.get("lanes_later"):
+                self._give_lanes(tray, new_type, replace=replace, was={tray.pk: was})
             follow_tray(tray, old, skip=self.context.get("placed_tiles") or ())
         return tray
 
@@ -15161,10 +15298,72 @@ class FloorPlanTraySerializer(_CableMembersMixin, NumIdModelSerializer):
         fields = ["id", "floor_plan_id", "name", "kind", "color", "points",
                   "level", "elevation_mm", "capacity", "width_mm", "side_height_mm",
                   "lane_set", "lane_set_id", "lanes", "lanes_reversed",
+                  "tray_type", "tray_type_id", "replace_lanes",
                   "description", "cables", "hidden_cable_count", "cable_ids",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "cables", "hidden_cable_count", "lanes_reversed",
                             "created_at", "updated_at"]
+
+
+class CableTraySerializer(TableSerializerMixin, ObjectPermsSerializerMixin,
+                          FloorPlanTraySerializer):
+    """A tray with where it is, as ``floor-plan-trays/`` lists it."""
+
+    floor_plan = serializers.SerializerMethodField()
+    site = serializers.SerializerMethodField()
+    level_display = ChoiceLabelField("level")
+    lane_names = serializers.SerializerMethodField()
+    cable_count = serializers.SerializerMethodField()
+    type_changes = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_floor_plan(self, obj):
+        """``{id, name}``, or null when the reader may not view the plan."""
+        from api.views import _get_active_tenant
+        from auth_api.rbac import ViewableRows
+
+        request = self.context.get("request")
+        plan = obj.floor_plan
+        if request is not None:
+            seen = self.context.get("_tray_plans")
+            if seen is None:
+                seen = self.context["_tray_plans"] = ViewableRows(
+                    request.user, _get_active_tenant(request))
+                rows = getattr(self.parent, "instance", None)
+                if isinstance(rows, list):
+                    seen.prime("floorplan", {t.floor_plan_id for t in rows})
+            if not seen.may_view("floorplan", plan.pk):
+                return None
+        return {"id": str(plan.pk), "name": plan.name}
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_site(self, obj):
+        site = obj.floor_plan.site
+        return {"id": str(site.pk), "name": site.name} if site is not None else None
+
+    def get_lane_names(self, obj) -> list[str]:
+        """The names of its lanes, from left to right."""
+        from .tray_lay import lanes_on
+
+        if obj.lane_set is None:
+            return []
+        return [x["name"] for x in lanes_on(obj.lane_set.lanes, obj.lanes)]
+
+    def get_cable_count(self, obj) -> int:
+        """The cables in it the reader may view."""
+        visible = self._visible_cables(obj)
+        return sum(1 for c in obj.cables.all() if visible is None or c.pk in visible)
+
+    def get_type_changes(self, obj) -> list[str]:
+        """What was changed on the tray since it got its type: field names,
+        and ``lanes``."""
+        from .tray_types import by_hand
+
+        return by_hand(obj) if obj.tray_type_id else []
+
+    class Meta(FloorPlanTraySerializer.Meta):
+        fields = [*FloorPlanTraySerializer.Meta.fields, "floor_plan", "site", "level_display",
+                  "lane_names", "cable_count", "type_changes", "permissions"]
 
 
 class TrayLaneSetSerializer(NumIdModelSerializer):

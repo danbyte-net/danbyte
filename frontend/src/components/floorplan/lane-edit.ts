@@ -4,6 +4,8 @@
  * Nothing here draws or asks the server: `lane-editor.tsx` keeps the drafts,
  * for undo, and saves the last one with one PUT.
  */
+import type { TrayLevel } from "@/lib/api"
+
 import { MIN_LANE_MM, arrange, lanesOn, layTray } from "./tray-lanes"
 import type {
   Held,
@@ -25,6 +27,9 @@ export interface RunTray {
   name: string
   points: [number, number][]
   color: string
+  kind?: string
+  level?: TrayLevel
+  capacity?: number | null
   width_mm: number | null
   side_height_mm: number | null
   /** Drawn against the way the run is followed. */

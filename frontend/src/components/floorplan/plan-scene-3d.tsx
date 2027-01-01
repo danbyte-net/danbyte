@@ -84,7 +84,11 @@ export function PlanScene3D({
   /** A device clicked: the plan's device panel. */
   onOpenDevice?: (tileId: string, deviceId: string) => void
   /** Fly to a cable's run or a tile; a new `n` flies again. */
-  focusTarget?: { kind: "cable" | "tile"; id: string; n: number } | null
+  focusTarget?: {
+    kind: "cable" | "tile" | "tray"
+    id: string
+    n: number
+  } | null
   prefs: PlanViewPrefs
   capacity: PlanCapacity
   rackFocus: { tileId: string; n: number } | null

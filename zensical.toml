@@ -109,6 +109,7 @@ nav = [
         { "3D models" = "dcim/device-catalog/3d.md" },
       ] },
       { "Cable types" = "dcim/cable-types.md" },
+      { "Tray types" = "dcim/tray-types.md" },
       { "Pluggables" = "dcim/pluggables.md" },
       { "Device library" = [
         "dcim/model-packs.md",

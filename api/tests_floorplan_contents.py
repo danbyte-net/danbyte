@@ -163,7 +163,9 @@ class ContentsTests(_Base):
             by_id = {row["id"]: row for row in listed}
             self.assertEqual(len(body[key]), len(listed), key)
             for row in body[key]:
-                self.assertEqual(row, by_id[row["id"]], key)
+                # A tray by itself also says where it is.
+                one = {k: v for k, v in by_id[row["id"]].items() if k in row or key != "trays"}
+                self.assertEqual(row, one, key)
         tray = body["trays"][0]
         self.assertEqual(len(tray["cables"]), 2)
         linked = {t["linked"]["kind"] for t in body["tiles"]}

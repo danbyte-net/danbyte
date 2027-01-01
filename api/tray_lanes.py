@@ -448,7 +448,7 @@ def run_data(tray, user, tenant) -> dict:
         rows.append({
             "id": str(t.pk), "name": t.name, "points": t.points, "level": t.level,
             "color": t.color, "width_mm": t.width_mm, "side_height_mm": t.side_height_mm,
-            "capacity": t.capacity,
+            "capacity": t.capacity, "kind": t.kind,
             "reversed": plan.flow[m.index] < 0,
             "from": str(parent) if parent in seen else None,
             "joint": list(m.joint) if m.joint is not None else None,
@@ -489,6 +489,44 @@ def _fill(lanes, laid) -> list[dict]:
          "too_full": s["too_full"]}
         for x, s in zip(lanes, laid, strict=True)
     ]
+
+
+def fill_data(trays, user, tenant) -> list[dict]:
+    """``GET floor-plan-trays/fill/``: how full the lanes of some trays are,
+    wherever they are drawn. The same number of queries for one as for many."""
+    from .models import FloorPlan, FloorPlanTray
+
+    wanted = {t.pk for t in trays}
+    plans = {
+        p.pk: p for p in FloorPlan.objects.filter(pk__in={t.floor_plan_id for t in trays})
+        .prefetch_related("raised_floor_areas")
+    }
+    drawn: dict = {pk: [] for pk in plans}
+    for t in FloorPlanTray.objects.filter(floor_plan_id__in=plans).select_related(
+        "lane_set"
+    ).order_by("created_at", "pk"):
+        drawn[t.floor_plan_id].append(t)
+    runs = []
+    for pk, plan in plans.items():
+        whole = PlanTrays(plan, drawn[pk])
+        for members in whole.runs:
+            run = [whole.trays[m.index] for m in members]
+            # The trays that share the lanes of one that is asked for say
+            # which cables lie together in its bundles.
+            sets = {t.lane_set_id for t in run if t.pk in wanted and t.lane_set_id}
+            runs.append([t for t in run if t.pk in wanted or t.lane_set_id in sets])
+    cables = RunCables([t for run in runs for t in run], user, tenant)
+    out = []
+    for run in runs:
+        for pk, (lanes, laid) in _sections(run, cables).items():
+            if pk in wanted:
+                fill = _fill(lanes, laid)
+                out.append({
+                    "id": str(pk), "lanes": fill,
+                    "full_percent": max(x["full_percent"] for x in fill),
+                    "too_full": any(x["too_full"] for x in fill),
+                })
+    return out
 
 
 def layout_data(tray, user, tenant) -> dict:
@@ -621,14 +659,15 @@ class Changed(Exception):
     """The run was changed since it was read."""
 
 
-def write(tray, data: dict, user, tenant) -> dict:
+def write(tray, data: dict, user, tenant, *, known=(), own=()) -> dict:
     """``PUT floor-plan-trays/<id>/run/``. Answers ``{"changed": n}``, the
     number of trays that become different; with ``dry_run`` nothing is kept.
 
     ``lanes`` are the run's lanes (empty: take them off), ``trays`` the trays
     that get them, each with ``lanes`` (the ones it has), ``width_mm`` and
     ``side_height_mm`` where those change, and ``placed`` the cables put in a
-    lane by hand; without it they stay as they are."""
+    lane by hand; without it they stay as they are. ``known`` are lanes whose
+    tags need no right to view, ``own`` trays that need no right to change."""
     from .models import TrayLaneSet
 
     if not isinstance(data, dict):
@@ -642,7 +681,7 @@ def write(tray, data: dict, user, tenant) -> dict:
         by_id = {str(t.pk): t for t in run}
         had = {t.lane_set_id: t.lane_set for t in run if t.lane_set_id}
         lanes = clean_lanes(data.get("lanes"), tenant, user,
-                            [x for s in had.values() for x in s.lanes])
+                            [*known, *(x for s in had.values() for x in s.lanes)])
         rows = data.get("trays")
         if rows is None:
             rows = [{"id": pk} for pk in by_id]
@@ -721,7 +760,8 @@ def write(tray, data: dict, user, tenant) -> dict:
         users = [t for t in run if lane_set is not None and t.lane_set_id == lane_set.pk]
         if not same:
             # Whoever changes the lanes changes every tray that has them.
-            may_change([*users, *keepers, *changed.values()], user, tenant)
+            may_change([t for t in (*users, *keepers, *changed.values())
+                        if t.pk not in own], user, tenant)
             for t in (*users, *keepers):
                 changed.setdefault(str(t.pk), t)
         for pk in [*listed, *(str(t.pk) for t in keepers)]:
@@ -732,7 +772,7 @@ def write(tray, data: dict, user, tenant) -> dict:
                     or (goes is not None and t.lanes_reversed != flip):
                 changed[pk] = t
             t.lane_set, t.lanes_reversed = goes, flip and goes is not None
-        may_change(changed.values(), user, tenant)
+        may_change([t for t in changed.values() if t.pk not in own], user, tenant)
         for t in changed.values():
             t.save()
         if not lanes and old is not None and not old.trays.exists():
@@ -905,8 +945,14 @@ def drop_unused() -> int:
 
 def copy_sets(plan) -> None:
     """After trays were copied onto ``plan``: they get lanes of their own,
-    without the cables put in one by hand (a copied tray has no cables)."""
+    without the cables put in one by hand (a copied tray has no cables). A
+    type that is local to another site stays behind."""
+    from . import local_use
     from .models import TrayLaneSet
+
+    if local_use.applies(plan.tenant):
+        plan.trays.filter(tray_type__owning_site__isnull=False).exclude(
+            tray_type__owning_site=plan.site_id).update(tray_type=None, type_values=None)
 
     copies: dict = {}
     for tray in plan.trays.filter(lane_set__isnull=False).select_related("lane_set"):

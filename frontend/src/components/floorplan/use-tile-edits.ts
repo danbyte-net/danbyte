@@ -131,6 +131,19 @@ function raisedBody(r: RaisedRow) {
   }
 }
 
+/** Its type: of a new tray always, with its size (none is not the default),
+ * of one saved before only when it was changed here. */
+function trayTypeBody(t: TrayRow, origin?: StructShape) {
+  const type = t.tray_type?.id ?? null
+  if (origin?.part === "tray")
+    return type === (origin.tray_type?.id ?? null) ? {} : { tray_type_id: type }
+  return {
+    tray_type_id: type,
+    width_mm: t.width_mm ?? null,
+    side_height_mm: t.side_height_mm ?? null,
+  }
+}
+
 /** A tray as the bulk endpoint takes it - its cables only when the draft
  * changed them (a join), else they are left as they are. */
 function trayBody(t: TrayRow, origin?: StructShape) {
@@ -156,6 +169,7 @@ function trayBody(t: TrayRow, origin?: StructShape) {
     capacity: t.capacity ?? null,
     description: t.description,
     ...cables,
+    ...trayTypeBody(t, origin),
   }
 }
 

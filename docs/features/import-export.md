@@ -101,6 +101,7 @@ sw-01,xe-0/1/0,10gbase-x-sfpp,,,,,ae1
 
 - **Cables** can be changed, but not added, because a row has no place for the ends. The column `type` is the medium, and `cable_type` is the name of the cable type.
 - **Cable types** come without the rows under *Sold in*.
+- **Cable trays** can be changed, but not added, because a row has no place for the points of the run. A tray is found by its floor plan and name.
 - **Modules**, because installing one also adds its ports.
 - Fields that the system fills in, such as the number.
 - Passwords and keys. They aren't exported either.

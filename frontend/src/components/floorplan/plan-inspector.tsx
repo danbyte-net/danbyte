@@ -238,7 +238,9 @@ export function PlanInspector({
     return (
       selectedTray && (
         <TrayInspector
-          key={selectedTray.id}
+          // A type that is chosen fills in the fields anew.
+          key={`${selectedTray.id} ${selectedTray.tray_type?.id ?? ""}`}
+          site={plan.site?.id}
           highlightCableId={highlightCableIds[0] ?? null}
           tray={selectedTray}
           editing={trayEditMode}

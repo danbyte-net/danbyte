@@ -17,6 +17,12 @@ import type { Pt } from "./cable-route"
 import { FloorCanvas } from "./floor-canvas"
 import { TrayInspector } from "./tray-panels"
 
+// A link needs a router; the panel has one to the page of the tray.
+vi.mock("@tanstack/react-router", async (orig) => ({
+  ...(await orig<object>()),
+  Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
+}))
+
 // Bundles on the 2D plan: every leg of a bundled run drawn at every zoom
 // and pan (testmap: two cables down from a switch and across to the core
 // drew only part of their route from afar), and picking one cable out of a

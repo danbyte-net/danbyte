@@ -49,6 +49,7 @@ const none: ReadonlySet<string> = new Set()
  */
 export function SectionView({
   label,
+  caption,
   width,
   height,
   sections,
@@ -65,6 +66,8 @@ export function SectionView({
   onDropBundle,
 }: {
   label: string
+  /** Under a section's name; how full it is unless given. */
+  caption?: (section: Section) => string
   width: number
   height: number
   sections: readonly Section[]
@@ -306,7 +309,7 @@ export function SectionView({
               </Badge>
             ) : (
               <span className="num text-xs whitespace-nowrap text-muted-foreground">
-                {Math.round(s.full)}% full
+                {caption ? caption(s) : `${Math.round(s.full)}% full`}
               </span>
             )}
           </button>

@@ -43,6 +43,7 @@ const ICONS: Record<string, LucideIcon> = {
   devicetype: ArrowDownUp,
   moduletype: ArrowDownUp,
   cabletype: ArrowDownUp,
+  traytype: ArrowDownUp,
   devicerole: Tag,
   platform: Cpu,
   manufacturer: Factory,

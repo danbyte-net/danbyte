@@ -164,6 +164,35 @@ rights on trays: *view* to read, *change* to write.
 }
 ```
 
+### Cable trays {#cable-trays}
+
+| Call | What it does |
+|---|---|
+| `GET /api/floor-plan-trays/` | The trays of all floor plans. Filters `floor_plan`, `site`, `tray_type`, `search` |
+| `GET /api/floor-plan-trays/fill/?ids=<id>,<id>` | How full each tray is: `full_percent` of its fullest lane, and `too_full`. At most 200 |
+| `POST /api/floor-plan-trays/bulk-update/` | `{"ids", "fields"}` |
+
+`floor_plan` is null on a tray whose plan you can't view.
+
+### Tray types {#tray-types}
+
+| Call | What it does |
+|---|---|
+| `/api/tray-types/` | [Tray types](../../dcim/tray-types.md). Filters `search`, `usable_at=<site>` and `default_for=<floor plan>`, the one a new tray there gets |
+| `POST /api/tray-types/<id>/apply/` | Gives the trays of the type what it has now. `{"trays": ["…"], "dry_run": true}`. Without `trays`, those with nothing changed by hand |
+
+```json
+{"name": "Overhead basket 300", "level": "overhead", "width_mm": 300, "side_height_mm": 60,
+ "lanes": [{"name": "Power", "width_mm": 90, "takes": ["power"], "lay": "side", "divider": true},
+           {"name": "Data", "width_mm": 210, "takes": ["others"], "lay": "round", "bundle_size": 24}],
+ "is_default": true}
+```
+
+On a tray, `tray_type_id` sets the type and copies its values. Fields in the same request win over those of the type.
+
+- A new tray without `tray_type_id` gets the default type. With `null` it gets none.
+- The run gets the lanes of the type when it has none. `"replace_lanes": true` replaces those it has.
+
 - `takes` is any of `power`, `copper`, `fiber` and `others`, each in one lane only. `tag` is the id of a tag and comes first.
 - `lay` is `side`, `round` or `loose`. `width_mm: null` is an equal share.
 - Send a lane with its `id` to keep the cables in it. `lanes: []` takes the lanes off.
