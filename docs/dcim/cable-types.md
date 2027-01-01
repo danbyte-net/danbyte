@@ -4,7 +4,7 @@ icon: lucide/spool
 
 # Cable types
 
-A cable type is one cable that you buy: its maker, its sizes, and the lengths and colors it is sold in. Pick it when you add a cable, and the medium, color and length are filled in. Find them under **DCIM → Catalog → Cable types**.
+A cable type is one cable that you buy: its maker, its sizes, and the lengths and colors it is sold in. Pick it when you add a cable, and the medium, color and length are filled in. Find them under **DCIM → Cables → Cable types**.
 
 A cable doesn't need a type. The list starts empty.
 

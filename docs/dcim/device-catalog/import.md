@@ -8,7 +8,7 @@ Most hardware is already described by others. Get it from the library, and share
 
 ## Import from the library {#importing-from-the-netbox-devicetype-library}
 
-1. Open **DCIM → Catalog → Device types** or **Module types** and press **Import from library**.
+1. Open **DCIM → Devices → Device types** or **Module types** and press **Import from library**.
 2. Search for the part number.
 3. Press **Add**. When it says **Get pack**, it comes with a 3D model. See [Model packs](../model-packs.md).
 

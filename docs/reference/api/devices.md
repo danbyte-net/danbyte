@@ -14,7 +14,7 @@ The endpoints behind [devices](../../dcim/devices.md). Every field with its type
 | `POST /api/devices/bulk-delete/` | Deletes several |
 | `GET /api/devices/<id>/port-utilization/` | Connected, reserved and free ports of one device |
 | `GET /api/devices/port-utilization/` | The same for many, `?ids=` with at most 100. Without it, for all |
-| `GET /api/port-utilization/` | The list under **DCIM → Connections**, in pages |
+| `GET /api/port-utilization/` | The list under **DCIM → Ports → Port utilization**, in pages |
 | `GET /api/devices/face-ports/?ids=` | The marked ports of several devices. `drift=1` adds what SNMP reports differently |
 | `GET`, `POST /api/devices/<id>/locate/` | The beacon. `{"on": true, "minutes": 30}`, 1–480 minutes, or `{"on": false}` |
 | `GET`, `POST`, `DELETE /api/devices/<id>/model/` | The 3D model |
