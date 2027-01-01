@@ -244,6 +244,40 @@ describe("a turn on the calendar", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
+  it("names who gets the alerts when nobody can be reached", async () => {
+    const end = "2099-12-28T07:00:00Z"
+    show(
+      <SpanDialog
+        span={{
+          ...span(ANN),
+          state: "gap",
+          reason: "no_email",
+          alerts_to: [
+            {
+              contact: BEN,
+              role: "standby",
+              problem: "",
+              start: "2099-12-27T07:00:00Z",
+              end,
+            },
+          ],
+        }}
+        team={{
+          id: "t1",
+          name: "Network",
+          color: "",
+          timezone: "UTC",
+          fallback: EVA,
+        }}
+        onClose={onClose}
+        onCover={() => {}}
+        onEditShift={() => {}}
+      />
+    )
+    await screen.findByText("The standby, Ben Keller")
+    expect(screen.queryByText(/fallback/)).toBeNull()
+  })
+
   it("is not, when it is somebody else's", async () => {
     may.change = true
     open(EVA)

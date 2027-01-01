@@ -6,7 +6,7 @@ import { api } from "@/lib/api"
 import type { DateTimeSettings } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
 import { formatDateTime, useDateFormat } from "@/lib/datetime"
-import { coverDraft, reasonText, sourceText } from "@/lib/oncall"
+import { alertsToLines, coverDraft, reasonText, sourceText } from "@/lib/oncall"
 import type { OnCallSchedule, OnCallSpan, ShiftDraft } from "@/lib/oncall"
 import { useMe } from "@/lib/use-me"
 import { offsetAt, placeOf } from "@/lib/zones"
@@ -84,7 +84,11 @@ export function SpanDialog({
     ["Away", !gap && span.instead_of && span.instead_of.name],
     [
       "Alerts go to",
-      gap && team.fallback && `The fallback, ${team.fallback.name}`,
+      gap &&
+        !!span.alerts_to?.length &&
+        alertsToLines(span.alerts_to, when).map((line) => (
+          <div key={line}>{line}</div>
+        )),
     ],
     ["Phone", span.contact?.phone && <PhoneLink phone={span.contact.phone} />],
     [

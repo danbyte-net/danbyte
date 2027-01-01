@@ -38,6 +38,7 @@ curl -H "Authorization: Token $TOKEN" https://danbyte.example.com/api/oncall/cur
 - `fallback_reason` in `gaps/` says why the fallback can't be reached either: `account_off`, `no_access` or `no_email`.
 - `source` is `rotation`, `shift`, `cover` or `away_cover`. When somebody stands in, `instead_of` is the person who is away.
 - `rotation` is the name of the rotation that a span comes from. Empty for a shift, and in a team that has no names.
+- `alerts_to` of a gap, in `gaps/` and `schedule/`, is who gets the alerts: `contact`, `role` (`standby` or `fallback`), `start`, `end`, and in `problem` why they can't be reached either. There is more than one when that changes before the gap ends, and none for a gap that is over.
 - `holidays` in `schedule/` are the holidays in that time, with the `team_ids` that have them.
 - Each of the `teams` in `schedule/` has its `timezone`, its `fallback` and `self_away`.
 - Days in `from` and `to` are days in your own time zone. Times in the answer have their offset.

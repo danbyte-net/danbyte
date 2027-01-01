@@ -59,7 +59,7 @@ from core.tags import TAGS
 from core.timezones import resolve_timezone
 from monitoring.models import HolidayCalendar
 
-from . import feed, handover, handover_api, reach, roster, stepaway, takeover, workday
+from . import feed, handover, handover_api, reach, roster, stepaway, steps, takeover, workday
 from . import schedule as sc
 from .models import (
     OnCallAbsence,
@@ -839,6 +839,15 @@ def _teams(request) -> list:
                 .select_related("tenant", "fallback__user__profile", "holiday_calendar").order_by(NATURAL_NAME))
 
 
+def _alerts_to(found, team, span, now) -> list[dict]:
+    """Who gets the alerts of a gap, as *On call now* says it (#659)."""
+    rules = found.rules[team.pk]
+    return [{
+        **row, "contact": found.person(row["contact"]),
+        "problem": rules.unreachable.get(row["contact"]) or "",
+    } for row in steps.who_gets(team, rules, span, now)]
+
+
 @extend_schema(
     summary="Who is on call, day by day", tags=["oncall"], responses=OpenApiTypes.OBJECT,
     parameters=[
@@ -850,7 +859,8 @@ def _teams(request) -> list:
 @permission_classes([permissions.IsAuthenticated])
 def schedule(request):
     """What happened until now, and what the rules say from now on. The spans of
-    a team follow each other without holes."""
+    a team follow each other without holes. ``alerts_to`` of a gap that isn't over
+    is who gets the alerts: the standby, or else the fallback."""
     teams = _teams(request)
     start, end = _moment(request, "from"), _moment(request, "to", last=True)
     missing = {n: "Give a day as YYYY-MM-DD." for n, v in (("from", start), ("to", end)) if not v}
@@ -864,7 +874,8 @@ def schedule(request):
     wanted = set(_uuids(request.query_params, "team"))
     if wanted:
         teams = [t for t in teams if t.pk in wanted]
-    found, spans = roster.spans(teams, start, end, timezone.now())
+    now = timezone.now()
+    found, spans = roster.spans(teams, start, end, now)
     return Response({
         "teams": [{"id": str(t.pk), "name": t.name, "color": t.color,
                    "timezone": found.zones[t.pk], "self_away": t.self_away,
@@ -874,6 +885,7 @@ def schedule(request):
             "start": s.start, "end": s.end, "source": s.source, "reason": s.reason,
             "shift_id": s.shift and str(s.shift),
             "instead_of": roster.named(found, s.instead_of), "rotation": s.rotation,
+            "alerts_to": _alerts_to(found, t, s, now),
         } for t in teams for s in spans[t.pk]],
         "holidays": workday.holidays_of(teams, start, end, found.zones),
     })
@@ -904,6 +916,7 @@ def gaps(request):
         "start": s.start, "end": s.end, "reason": s.reason,
         "contact": found.person(s.contact), "fallback": roster.person(last(t, s)),
         "fallback_reason": roster.unreachable(last(t, s)),
+        "alerts_to": _alerts_to(found, t, s, now),
     } for t, s in rows])
 
 

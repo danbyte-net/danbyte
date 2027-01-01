@@ -177,6 +177,23 @@ def who_now(team, rules, span, moment) -> tuple | None:
     return None
 
 
+def who_gets(team, rules, span, now) -> list[dict]:
+    """Who gets the alerts in a gap that isn't over: ``[{"contact": id, "role",
+    "start", "end"}]``, more than one when that changes before its end."""
+    start = max(span.start, now)
+    if span.state != sc.GAP or span.end <= start:
+        return []
+    out: list[dict] = []
+    for a, b, _open in rules._pieces(start, span.end):
+        contact, reason = who_now(team, rules, span, a)
+        role = "standby" if reason == Delivery.STANDBY else "fallback"
+        if out and (out[-1]["contact"], out[-1]["role"]) == (contact, role):
+            out[-1]["end"] = b
+        else:
+            out.append({"contact": contact, "role": role, "start": a, "end": b})
+    return out
+
+
 def _over(subject) -> bool:
     """A resolved alert, or a closed problem."""
     return not subject.is_open if hasattr(subject, "is_open") else subject.status != "firing"

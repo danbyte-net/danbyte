@@ -86,6 +86,8 @@ A mail channel with on-call teams sends its alerts to the person on call. The al
 
 - When the turn changes and nobody has acknowledged, the steps start again with the person on call now, in a new round. Once for each alert and team (`OnCallAlert.handed_over`), and only for an alert that opened in the turn that just ended, so an alert that nobody takes doesn't come back every morning. Closed hours and gaps in between don't count as a turn. Problems that a user reported don't do this.
 - A gap goes to the standby and then to step 4. A team outside its hours that uses its fallback starts at step 4. A team that waits starts at step 1 when its hours start.
+- The calendar and the list of gaps say who gets the alerts with `steps.who_gets()`, from the same `who_now()` that step 1 uses.
+- "Nobody acknowledged yet" is only in a mail when somebody had the alert before in that round (`mail._nobody_before()`).
 - A chosen second who is away without a cover is passed over. A fallback who is away without a cover is asked all the same, as nobody comes after them.
 - A step without anybody is passed over: the one after it comes at that moment.
 - Somebody without an address, or with an account that is off, is skipped, and the row says why. The next step follows at once.

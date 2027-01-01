@@ -93,6 +93,28 @@ export function alertsGoTo(role: OnCallInstead["role"]): string {
   return { standby: "standby", fallback: "fallback", cover: "covers" }[role]
 }
 
+/** Who gets the alerts of a gap. More than one when it changes before the end. */
+export interface OnCallAlertsTo {
+  contact: OnCallContact
+  role: "standby" | "fallback"
+  /** Why they can't be reached either. */
+  problem: "" | OnCallReason
+  start: string
+  end: string
+}
+
+/** "The standby, Bo": one line for each who gets the alerts of a gap. */
+export function alertsToLines(
+  rows: OnCallAlertsTo[] | undefined,
+  when: (iso: string) => string
+): string[] {
+  return (rows ?? []).map((r, i) => {
+    const who = `The ${r.role}, ${r.contact.name}`
+    const why = r.problem ? ` (${reasonText(r.problem).toLowerCase()})` : ""
+    return `${who}${why}${i > 0 ? `, from ${when(r.start)}` : ""}`
+  })
+}
+
 /** What to say when they won't hear of an alert either. */
 export function cantReach(r: OnCallInstead): string | null {
   const who = r.contact?.name ?? "The fallback"
@@ -105,6 +127,8 @@ export function cantReach(r: OnCallInstead): string | null {
       return `${who} has no email address. Nobody gets the alerts.`
     case "account_off":
       return `The account of ${who} is turned off. Nobody gets the alerts.`
+    case "no_access":
+      return `The account of ${who} may not open this tenant. Nobody gets the alerts.`
   }
 }
 
@@ -127,8 +151,6 @@ export interface OnCallRotation {
   turn_days: number
   members: OnCallMember[]
 }
-    case "no_access":
-      return `The account of ${who} may not open this tenant. Nobody gets the alerts.`
 
 export interface OnCallTeam {
   id: string
@@ -218,6 +240,8 @@ export interface OnCallSpan {
   shift_id: string | null
   instead_of: OnCallContact | null
   rotation?: string
+  /** Of a gap that isn't over. */
+  alerts_to?: OnCallAlertsTo[]
 }
 
 export interface OnCallHoliday {
@@ -245,6 +269,7 @@ export interface OnCallGap {
   fallback: OnCallContact
   /** Why the fallback can't be reached either. */
   fallback_reason?: OnCallReason | null
+  alerts_to?: OnCallAlertsTo[]
 }
 
 export interface OnCallNowTeam extends OnCallTeamMini, OnCallMay {

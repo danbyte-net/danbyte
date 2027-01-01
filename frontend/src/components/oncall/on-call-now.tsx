@@ -336,17 +336,28 @@ export function GapList({
                 : reasonText(g.reason),
           },
           {
-            id: "fallback",
-            header: "Fallback",
+            id: "alerts",
+            header: "Alerts go to",
             cell: (g) => (
-              <span className="inline-flex items-center gap-1.5">
-                <OnCallPerson contact={g.fallback} />
-                {g.fallback_reason && (
-                  <Badge variant="destructive">
-                    {reasonText(g.fallback_reason)}
-                  </Badge>
-                )}
-              </span>
+              <div className="grid gap-1">
+                {(g.alerts_to ?? []).map((r, i) => (
+                  <span
+                    key={r.start}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <OnCallPerson contact={r.contact} />
+                    <span className="text-muted-foreground">
+                      {r.role}
+                      {i > 0 && `, from ${when(r.start)}`}
+                    </span>
+                    {r.problem && (
+                      <Badge variant="destructive">
+                        {reasonText(r.problem)}
+                      </Badge>
+                    )}
+                  </span>
+                ))}
+              </div>
             ),
           },
           {

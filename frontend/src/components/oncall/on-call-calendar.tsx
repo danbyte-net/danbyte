@@ -1,5 +1,5 @@
 import type { OnCallHoliday, OnCallSchedule, OnCallSpan } from "@/lib/oncall"
-import { sourceText } from "@/lib/oncall"
+import { alertsToLines, sourceText } from "@/lib/oncall"
 import { layOutSpans, placeIn } from "@/lib/oncall-calendar"
 import type { SpanBar } from "@/lib/oncall-calendar"
 import { useDateFormat } from "@/lib/datetime"
@@ -271,7 +271,7 @@ function TurnBar({
   onOpen,
 }: {
   bar: SpanBar
-  team: { name: string; color: string; fallback?: { name: string } }
+  team: { name: string; color: string }
   laneHeight: number
   times: boolean
   named: boolean
@@ -341,11 +341,13 @@ function TurnBar({
           {team.name}: {who}
         </p>
         <p className="num text-muted-foreground">{period}</p>
-        {gap && team.fallback && (
-          <p className="text-muted-foreground">
-            Alerts go to the fallback, {team.fallback.name}
-          </p>
-        )}
+        {gap &&
+          alertsToLines(span.alerts_to, when).map((line, i) => (
+            <p key={line} className="text-muted-foreground">
+              {i === 0 ? "Alerts go to" : "Then to"}{" "}
+              {line.replace("The", "the")}
+            </p>
+          ))}
         {!gap && away && (
           <p className="text-muted-foreground">{away.name} is away</p>
         )}

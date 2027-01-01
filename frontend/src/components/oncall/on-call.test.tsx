@@ -267,10 +267,32 @@ it("fills a gap with a shift for its team and time", async () => {
     reason: "no_email",
     contact: ANN,
     fallback: EVE,
+    alerts_to: [
+      {
+        contact: BEN,
+        role: "standby",
+        problem: "",
+        start: "2099-12-28T07:00:00.000Z",
+        end: "2099-12-28T19:00:00.000Z",
+      },
+      {
+        contact: EVE,
+        role: "fallback",
+        problem: "no_access",
+        start: "2099-12-28T19:00:00.000Z",
+        end: "2099-12-29T07:00:00.000Z",
+      },
+    ],
   }
   const onFill = vi.fn<(d: ShiftDraft) => void>()
   const list_ = show(<GapList gaps={[gap]} onFill={onFill} />)
   await screen.findByText("Ann Holm: no email")
+  // The standby before the fallback, as when an alert comes.
+  expect(screen.getByText("standby").parentElement?.textContent).toMatch(
+    /^.*Ben Keller/
+  )
+  expect(screen.getByText(/^fallback, from /)).toBeTruthy()
+  expect(screen.getByText("No access to this tenant")).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: "Add person" }))
   const draft = onFill.mock.calls[0][0]
   list_.unmount()
