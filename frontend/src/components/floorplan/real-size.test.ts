@@ -11,6 +11,8 @@ import {
   rackNoun,
   rackOverlaps,
   rowTiles,
+  reachStrips,
+  snapSelection,
   snapToRack,
 } from "./real-size"
 import { moveSelection, rotateSelection } from "./selection"
@@ -142,18 +144,24 @@ describe("racks at their real size", () => {
   it("clicks onto the side of its neighbour, fronts in line", () => {
     const at = rack("n", 5, 800, { y: 4.333, width: 1.333, height: 1.667 })
     const me = rack("m", 0, 600, { height: 1.667 })
-    expect(snapToRack(me, { x: 6.1, y: 4.1 }, [at], 0.5)).toMatchObject({
+    expect(snapToRack(me, { x: 6.1, y: 4.1 }, [at], 0.5, grid)).toMatchObject({
       x: 6.333,
       y: 4.333,
       line: 6.333,
     })
-    expect(snapToRack(me, { x: 4.2, y: 4.6 }, [at], 0.5)).toMatchObject({
+    expect(snapToRack(me, { x: 4.2, y: 4.6 }, [at], 0.5, grid)).toMatchObject({
       x: 4,
       y: 4.333,
     })
-    expect(snapToRack(me, { x: 8, y: 4.1 }, [at], 0.5)).toBeNull()
+    expect(snapToRack(me, { x: 8, y: 4.1 }, [at], 0.5, grid)).toBeNull()
     expect(
-      snapToRack({ ...me, orientation: 180 }, { x: 6.1, y: 4.1 }, [at], 0.5)
+      snapToRack(
+        { ...me, orientation: 180 },
+        { x: 6.1, y: 4.1 },
+        [at],
+        0.5,
+        grid
+      )
     ).toBeNull()
   })
 
@@ -174,5 +182,78 @@ describe("racks at their real size", () => {
     expect(Number.isInteger(got.get("b")!.x)).toBe(true)
     expect(Number.isInteger(got.get("b")!.y)).toBe(true)
     expect(got.get("a")).toMatchObject({ width: 1.667, height: 1.333 })
+  })
+})
+
+/** An open rack: 600 mm wide, a cable manager past it on each side. */
+const open = (
+  id: string,
+  x: number,
+  left = 156,
+  right = 156,
+  patch: Partial<FloorPlanTile> = {}
+) => {
+  const t = rack(id, x, 600, { height: 1.667, ...patch })
+  return {
+    ...t,
+    linked: { ...t.linked!, reach_mm: { left_mm: left, right_mm: right } },
+  }
+}
+
+describe("cable managers past a rack", () => {
+  it("counts them in what overlaps, and not where they are inside", () => {
+    const [a, b] = [open("a", 5), open("b", 6)]
+    expect(rackOverlaps([a, b], grid)).toEqual([{ a: "a", b: "b", mm: 312 }])
+    // Facing up the plan, a rack's left is on the right.
+    const shared = open("b", 6, 156, 0)
+    expect(rackOverlaps([a, shared], grid)[0].mm).toBe(156)
+    expect(rackOverlaps([open("a", 5, 0, 156), shared], grid)).toEqual([])
+    const hidden = { ...b, linked: { ...b.linked, hidden: true as const } }
+    expect(rackOverlaps([a, hidden], grid)).toEqual([])
+  })
+
+  it("draws a strip on the side that has one", () => {
+    expect(reachStrips(open("a", 5, 156, 0), grid)).toEqual([
+      { x: 6, y: 4, width: 0.26, height: 1.667 },
+    ])
+    const right = open("a", 5, 156, 0, {
+      orientation: 90,
+      width: 1.667,
+      height: 1,
+    })
+    expect(reachStrips(right, grid)).toEqual([
+      { x: 5, y: 5, width: 1.667, height: 0.26 },
+    ])
+    // A tile drawn wider than its rack covers part of it.
+    const wide = reachStrips(open("a", 5, 156, 0, { width: 1.2 }), grid)
+    expect(wide[0].width).toBeCloseTo(0.16)
+    expect(reachStrips(rack("c", 5, 600), grid)).toEqual([])
+  })
+
+  it("snaps with room for both, also when dropped on that room", () => {
+    const at = { y: 4, line: 6.26 }
+    const [a, b] = [open("a", 5), open("b", 0)]
+    const near = { x: 6.4, y: 4.1 }
+    expect(snapToRack(b, near, [a], 0.5, grid)).toMatchObject({
+      x: 6.52,
+      ...at,
+    })
+    const on = { x: 6, y: 4 }
+    expect(snapToRack(b, on, [a], 0.5, grid)).toBeNull()
+    expect(snapToRack(b, on, [a], 0.5, grid, true)).toMatchObject({
+      x: 6.52,
+      ...at,
+    })
+    expect(
+      snapToRack(rack("c", 0, 600), on, [a], 0.5, grid, true)
+    ).toMatchObject({ x: 6.26 })
+  })
+
+  it("snaps several dragged together as it does one", () => {
+    const tiles = [open("a", 5), open("b", 10), open("c", 11.52)]
+    const ids = new Set(["b", "c"])
+    const to = snapSelection(ids, tiles, { dx: -3.3, dy: 0.2 }, 0.5, grid)
+    expect(to).toEqual({ dx: -3.48, dy: 0 })
+    expect(snapSelection(ids, tiles, { dx: 0, dy: 0 }, 0.5, grid)).toBeNull()
   })
 })
