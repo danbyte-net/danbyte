@@ -65,6 +65,7 @@ from .rack_pathways import KIND_CHOICES as PATHWAY_KIND_CHOICES
 from .rack_pathways import SIDE_CHOICES as PATHWAY_SIDE_CHOICES
 from .rack_pathways import SUBKIND_CHOICES as PATHWAY_SUBKIND_CHOICES
 from .rack_pathways import SURFACE_CHOICES as PATHWAY_SURFACE_CHOICES
+from .rack_pathways import WAY_OUT_CHOICES as PATHWAY_WAY_OUT_CHOICES
 from .software_files import (
     checksum_type,
     clean_checksum,
@@ -7832,6 +7833,10 @@ class RackPathway(TimestampedModel):
     fill_limit_pct = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(100)],
         help_text="The usable share of the cross-section. Blank: 40 %.",
+    )
+    way_out = models.CharField(
+        max_length=5, choices=PATHWAY_WAY_OUT_CHOICES, blank=True, default="", db_default="",
+        help_text="The side cables leave a horizontal manager by; rear: through its brush.",
     )
     accessory_type = models.ForeignKey(
         AccessoryType, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",

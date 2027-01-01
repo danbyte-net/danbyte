@@ -50,8 +50,8 @@ class RackPathwaySerializer(serializers.ModelSerializer):
         model = RackPathway
         fields = ["id", "rack_id", "rack_type_id", "key", "kind", "subkind", "side", "face",
                   "surface", "u_from", "u_to", "offset_mm", "depth_mm", "x_mm", "y_mm",
-                  "inner_w_mm", "inner_d_mm", "fill_limit_pct", "accessory_type_id",
-                  "device_id", "name", "description", "hidden", "created_at", "updated_at"]
+                  "inner_w_mm", "inner_d_mm", "fill_limit_pct", "way_out",
+                  "accessory_type_id", "device_id", "name", "description", "hidden", "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
         # One row per key and owner: rack_pathways.check says so as a field
         # error (DRF's own would make both owners required).

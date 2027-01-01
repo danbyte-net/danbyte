@@ -51,6 +51,9 @@ P_CROSS_DEPTH = 3
 P_EXIT_AGAINST = 6
 P_SIDE_ENTRY = 2
 P_NO_VERTICAL = 5
+#: Against the way out set on the horizontal manager: only when that way is
+#: not there.
+P_MANAGER_WAY = 20
 
 REASONS = {
     "side-left": "The port is on the left half of its face.",
@@ -273,6 +276,23 @@ def _nearest_hm(hms, e: End):
     return best[1] if best else None
 
 
+def _way_out(hm, e: End) -> str:
+    """The way out set on the manager the port's cable takes: ``left``,
+    ``right``, ``rear`` (through a brush, from the front) or blank."""
+    want = (hm or {}).get("way_out") or ""
+    if want == "rear":
+        return want if hm.get("subkind") == "brush" and e.face == "front" else ""
+    return "" if want == "auto" else want
+
+
+def _side(v, e: End, want: str) -> tuple[float, str]:
+    """What the vertical manager's side costs, and why: the side set on the
+    horizontal manager goes before the port's own."""
+    if want in ("left", "right"):
+        return (0.0, "manager-side") if v["side"] == want else (P_MANAGER_WAY, "other-side")
+    return (P_OTHER_SIDE, "other-side") if e.side and v["side"] != e.side else (0.0, "")
+
+
 def _to_path(pl: _Place, e: End, hm, x_to: float, y_to: float, z_to: float | None = None):
     """Points and hops from the port to (x_to, y_to) at the port's height,
     through ``hm`` when there is one."""
@@ -358,15 +378,24 @@ def _out_cands(pl: _Place, items, e: End, exit_pref: str, toward=None,
         return cands
 
     fits = [v for v in verticals if _faces_meet(v.get("face"), e.face) and _covers(v, e.u)]
-    for v in fits:
-        pen, why = 0.0, list(base)
-        if e.side and v["side"] != e.side:
-            pen += P_OTHER_SIDE
-            why.append("other-side")
+    want = _way_out(hm, e)
+    legs = [(v, e.face) for v in fits]
+    if want == "rear":
+        # Through the brush, and up or down behind it.
+        legs += [(v, "rear") for v in verticals
+                 if v.get("face") in ("rear", "full") and _covers(v, e.u)]
+    for v, face in legs:
+        pen, word = _side(v, e, want)
+        why = [*base, word] if word else list(base)
+        if want == "rear":
+            if face == "rear":
+                why.append("manager-rear")
+            else:
+                pen += P_MANAGER_WAY
         if v.get("face") == "full":
             pen += P_FULL_DEPTH
             why.append("full-depth")
-        vx, vy = pl.vertical_x(v), pl.vertical_y(v, e.face)
+        vx, vy = pl.vertical_x(v), pl.vertical_y(v, face)
         lead, lead_hops = _to_path(pl, e, hm, vx, vy)
         for entry, surface, epen, ewhy in exits:
             u_out = v["u_to"] if surface != "bottom" else v["u_from"]
@@ -374,7 +403,7 @@ def _out_cands(pl: _Place, items, e: End, exit_pref: str, toward=None,
             hops = lead_hops + [_hop(v, e.u, u_out)] + ([_hop(entry)] if entry else [])
             cands.append(_Cand(hops, pts, surface, [*why, first, *ewhy], pen + epen,
                                _away(pl, entry, toward)))
-    if not fits and (entries or hm is not None):
+    if not legs and (entries or hm is not None):
         # No manager reaches the port: straight to the way out.
         for entry, surface, epen, ewhy in exits:
             if entry is None and hm is None:
@@ -430,11 +459,11 @@ def _same_rack_cands(pl: _Place, items, a: End, b: End) -> list[_Cand]:
         if not (_faces_meet(v.get("face"), a.face) and _covers(v, lo) and _covers(v, hi)):
             continue
         pen, why = 0.0, _side_reasons(a) + ["same-rack"]
-        for e in (a, b):
-            if e.side and v["side"] != e.side:
-                pen += P_OTHER_SIDE / 2
-                if "other-side" not in why:
-                    why.append("other-side")
+        for e, hm in ((a, hm_a), (b, hm_b)):
+            cost, word = _side(v, e, _way_out(hm, e))
+            pen += cost / 2
+            if word and word not in why:
+                why.append(word)
         if v.get("face") == "full":
             if a.face != b.face:
                 why.append("full-depth")

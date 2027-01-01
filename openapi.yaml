@@ -163302,6 +163302,17 @@ components:
           minimum: 1
           nullable: true
           description: 'The usable share of the cross-section. Blank: 40 %.'
+        way_out:
+          description: |-
+            The side cables leave a horizontal manager by; rear: through its brush.
+
+            * `auto` - Auto
+            * `left` - Left
+            * `right` - Right
+            * `rear` - Through to the rear
+          oneOf:
+          - $ref: '#/components/schemas/WayOutEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         accessory_type_id:
           type: string
           format: uuid
@@ -173367,6 +173378,17 @@ components:
           minimum: 1
           nullable: true
           description: 'The usable share of the cross-section. Blank: 40 %.'
+        way_out:
+          description: |-
+            The side cables leave a horizontal manager by; rear: through its brush.
+
+            * `auto` - Auto
+            * `left` - Left
+            * `right` - Right
+            * `rear` - Through to the rear
+          oneOf:
+          - $ref: '#/components/schemas/WayOutEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         accessory_type_id:
           type: string
           format: uuid
@@ -173513,6 +173535,17 @@ components:
           minimum: 1
           nullable: true
           description: 'The usable share of the cross-section. Blank: 40 %.'
+        way_out:
+          description: |-
+            The side cables leave a horizontal manager by; rear: through its brush.
+
+            * `auto` - Auto
+            * `left` - Left
+            * `right` - Right
+            * `rear` - Through to the rear
+          oneOf:
+          - $ref: '#/components/schemas/WayOutEnum'
+          - $ref: '#/components/schemas/BlankEnum'
         accessory_type_id:
           type: string
           format: uuid
@@ -187662,6 +187695,18 @@ components:
             still degrade.
       required:
       - host
+    WayOutEnum:
+      enum:
+      - auto
+      - left
+      - right
+      - rear
+      type: string
+      description: |-
+        * `auto` - Auto
+        * `left` - Left
+        * `right` - Right
+        * `rear` - Through to the rear
     Webhook:
       type: object
       properties:

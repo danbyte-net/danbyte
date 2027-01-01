@@ -592,10 +592,51 @@ def _device_moved(sender, instance, created=False, **kwargs):
         schedule(cable_id)
 
 
+def _manager_way(sender, instance, **kwargs):
+    instance._way_out_was = ""
+    if instance.pk is None or kwargs.get("raw") or not instance.rack_id:
+        return
+    from .models import RackPathway
+
+    instance._way_out_was = RackPathway.objects.filter(pk=instance.pk).values_list(
+        "way_out", flat=True).first() or ""
+
+
+def _manager_way_changed(sender, instance, **kwargs):
+    """Another way out of a rack's manager: the automatic ways through it
+    follow, as they do when a device moves."""
+    old = getattr(instance, "_way_out_was", "")
+    instance._way_out_was = instance.way_out
+    if kwargs.get("raw") or not instance.rack_id or old == instance.way_out:
+        return
+    _schedule_through(instance)
+
+
+def _manager_way_gone(sender, instance, **kwargs):
+    if instance.rack_id and instance.way_out:
+        _schedule_through(instance)
+
+
+def _schedule_through(pathway) -> None:
+    from .models import CableWay
+
+    keys = {pathway.key, f"manual:{pathway.pk}"} - {""}
+    ways = CableWay.objects.filter(rack_id=pathway.rack_id, source="auto")
+    for cable_id, hops in ways.values_list("cable_id", "hops"):
+        if any(h.get("key") in keys for h in hops or []):
+            schedule(cable_id)
+
+
 def connect_signals() -> None:
     from django.db.models.signals import post_delete, post_save, pre_save
 
-    from .models import CableTermination, Device
+    from .models import CableTermination, Device, RackPathway
+
+    pre_save.connect(_manager_way, sender=RackPathway, dispatch_uid="cable_ways_manager_way")
+    post_save.connect(_manager_way_changed, sender=RackPathway,
+                      dispatch_uid="cable_ways_manager_way_changed")
+    post_delete.connect(_manager_way_gone, sender=RackPathway,
+                        dispatch_uid="cable_ways_manager_way_gone")
 
     post_save.connect(_term_changed, sender=CableTermination,
                       dispatch_uid="cable_ways_term_saved")
