@@ -279,6 +279,8 @@ export interface ScreenView {
 }
 
 export interface FloorCanvasProps {
+  /** A tray's lanes, in their editor. */
+  onOpenLanes?: (trayId: string) => void
   plan: FloorPlan
   tiles: FloorPlanTile[]
   selectedId: string | null
@@ -664,6 +666,7 @@ function useElementSize(ref: React.RefObject<Element | null>) {
  */
 export function FloorCanvas({
   plan,
+  onOpenLanes,
   tiles: givenTiles,
   selectedId,
   editable,
@@ -1240,16 +1243,17 @@ export function FloorCanvas({
   /** Several cables under one click: ask which (the chooser), no hover
    * popover over it. */
   const chooseCables = useCallback(
-    (ids: string[], at: CablePickAt, title?: string, ordered?: boolean) => {
+    (ids: string[], at: CablePickAt, over: Partial<CableChooserAt> = {}) => {
       cableProps.current.onHoverCable?.(null, null)
       setChooserSolo(null)
-      setChooser({ x: at.x, y: at.y, ids, title, ordered })
+      setChooser({ x: at.x, y: at.y, ids, ...over })
     },
     []
   )
   /** The cables under a click on the plan, nearest first (cable-pick.ts). */
   const choosePicked = useCallback(
-    (ids: string[], at: CablePickAt) => chooseCables(ids, at, undefined, true),
+    (ids: string[], at: CablePickAt) =>
+      chooseCables(ids, at, { ordered: true }),
     [chooseCables]
   )
   /** A client point on the plan, in cells - for the cable layer's pick. */
@@ -1751,7 +1755,8 @@ export function FloorCanvas({
     if (!tray) return
     const ids = trayCableIds(tray)
     if (ids.length === 1) selectCable(ids[0])
-    else if (ids.length > 1) chooseCables(ids, at, tray.name || "Tray")
+    else if (ids.length > 1)
+      chooseCables(ids, at, { title: tray.name || "Tray", tray: trayId })
   }
   /** View: a tray click lists its cables - not while picking trays for a
    * route, nor while editing, where a click selects or drags it. */
@@ -3854,9 +3859,15 @@ export function FloorCanvas({
                         showTrayCables(m.id, { x: m.x, y: m.y })
                       )
                     )}
-                    <DropdownMenuSeparator />
+                    {!onOpenLanes && <DropdownMenuSeparator />}
                   </>
                 )}
+              {m.part === "tray" && onOpenLanes && (
+                <>
+                  {item("Lanes", () => onOpenLanes(m.id))}
+                  <DropdownMenuSeparator />
+                </>
+              )}
               {m.part === "wall" &&
                 item(
                   "Add door here",
@@ -3914,6 +3925,11 @@ export function FloorCanvas({
                   {n}
                 </span>
               </DropdownMenuItem>
+              {onOpenLanes && (
+                <DropdownMenuItem onSelect={() => onOpenLanes(tray.id)}>
+                  Lanes
+                </DropdownMenuItem>
+              )}
             </>
           )
         }}
@@ -3926,6 +3942,7 @@ export function FloorCanvas({
         colorBy={cableColorBy}
         onClose={() => setChooser(null)}
         onPreview={setChooserSolo}
+        onOpenLanes={onOpenLanes}
         onPick={(id) => {
           setChooser(null)
           setChooserSolo(null)
