@@ -107,16 +107,24 @@ export function DeviceUpsCard({ deviceId }: { deviceId: string }) {
       <span className="text-muted-foreground">None</span>
     ),
   })
-  for (const b of u.batteries)
+  u.batteries.forEach((b, i) => {
     for (const g of b.incomplete)
       rows.push({
         label: g.group,
         value: (
-          <Badge variant="warning">
-            {g.fitted} of {g.bays} fitted
-          </Badge>
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <Badge variant="warning">
+              {g.fitted} of {g.bays} fitted
+            </Badge>
+            {i > 0 && (
+              <span className="text-muted-foreground">
+                in {b.device?.name ?? "a hidden cabinet"}
+              </span>
+            )}
+          </span>
         ),
       })
+  })
   const cabinets = u.batteries.slice(1)
   if (cabinets.length)
     rows.push({

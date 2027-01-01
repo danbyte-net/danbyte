@@ -3,7 +3,9 @@ import type { ReactNode } from "react"
 import type { PictureRow } from "@/components/cable-lay/picture-tip"
 import { cn } from "@/lib/utils"
 
-// The small pictures behind the (i)s of the lane editor: a tray from its end
+import type { Lane } from "./tray-lanes"
+
+// The small pictures of the lane editor, behind its (i)s and in Start from: a tray from its end
 // (floor at y 42, sides at x 6 and 82), or a run from above.
 
 type Kind = "power" | "copper" | "fiber"
@@ -101,75 +103,61 @@ const PILE: readonly Dot[] = [
 
 const ARROW = "fill-none stroke-foreground"
 
-export const START_ROWS: readonly PictureRow[] = [
-  {
-    label: "Tray types",
-    text: "The lanes of a type you set up before.",
-    picture: (
-      <Picture>
-        <Tray borders={[31, 64]} />
-      </Picture>
-    ),
-  },
-  {
-    label: "Power and data",
-    text: "Two lanes: power by itself, all the rest in round bundles.",
-    picture: (
-      <Picture>
-        <Dots at={row(8, 3, 3.5)} kind="power" />
-        <Dots at={[...tied(44, 2.5), ...tied(64, 2.5)]} kind="copper" />
-        <Tray borders={[31]} />
-      </Picture>
-    ),
-  },
-  {
-    label: "Power, copper, fiber",
-    text: "Three lanes, one for each kind of cable.",
-    picture: (
-      <Picture>
-        <Dots at={row(8, 2, 3.5)} kind="power" />
-        <Dots at={tied(44, 2.5)} kind="copper" />
-        <Dots at={[...row(67, 3, 2), [71, 36, 2]]} kind="fiber" />
-        <Tray borders={[27, 64]} />
-      </Picture>
-    ),
-  },
-  {
-    label: "Lanes of another run…",
-    text: "The same lanes as a run you set up before, without its cables.",
-    picture: (
-      <Picture>
-        <g fill="none" strokeWidth={1.5} className="stroke-muted-foreground">
-          <path d="M4 16V36H34V16M14 20V36M24 20V36" />
-          <path d="M54 16V36H84V16M64 20V36M74 20V36" />
-        </g>
-        <path d="M39 28H49M46 25L49 28L46 31" className={ARROW} />
-      </Picture>
-    ),
-  },
-  {
-    label: "Add lane",
-    text: "Cuts the widest lane in two.",
-    picture: (
-      <Picture>
-        <rect
-          x={44}
-          y={11}
-          width={37}
-          height={30}
-          className="fill-primary/20"
-        />
-        <Dots at={row(8, 4, 3.5)} kind="copper" />
-        <Tray borders={[44]} />
-        <path
-          d="M62.5 21V31M57.5 26H67.5"
-          strokeWidth={1.5}
-          className={ARROW}
-        />
-      </Picture>
-    ),
-  },
-]
+/** The pictures in the Start from menu. */
+export const START = {
+  none: (
+    <Picture>
+      <Tray />
+    </Picture>
+  ),
+  data: (
+    <Picture>
+      <Dots at={row(8, 3, 3.5)} kind="power" />
+      <Dots at={[...tied(44, 2.5), ...tied(64, 2.5)]} kind="copper" />
+      <Tray borders={[31]} />
+    </Picture>
+  ),
+  fiber: (
+    <Picture>
+      <Dots at={row(8, 2, 3.5)} kind="power" />
+      <Dots at={tied(44, 2.5)} kind="copper" />
+      <Dots at={[...row(67, 3, 2), [71, 36, 2]]} kind="fiber" />
+      <Tray borders={[27, 64]} />
+    </Picture>
+  ),
+  run: (
+    <Picture>
+      <g fill="none" strokeWidth={1.5} className="stroke-muted-foreground">
+        <path d="M4 16V36H34V16M14 20V36M24 20V36" />
+        <path d="M54 16V36H84V16M64 20V36M74 20V36" />
+      </g>
+      <path d="M39 28H49M46 25L49 28L46 31" className={ARROW} />
+    </Picture>
+  ),
+}
+
+/** A tray type's own lanes: a width that isn't set is an equal share of what
+ * the others leave. */
+export function LanesPicture({
+  lanes,
+}: {
+  lanes: readonly Pick<Lane, "width_mm">[]
+}) {
+  const set = lanes.flatMap((l) => l.width_mm ?? [])
+  const mean = set.length ? set.reduce((a, b) => a + b, 0) / set.length : 1
+  const widths = lanes.map((l) => l.width_mm ?? mean)
+  const all = widths.reduce((a, b) => a + b, 0)
+  const borders = widths
+    .slice(0, -1)
+    .map(
+      (_, i) => 6 + (76 * widths.slice(0, i + 1).reduce((a, b) => a + b)) / all
+    )
+  return (
+    <Picture>
+      <Tray borders={borders} />
+    </Picture>
+  )
+}
 
 const LAY: Record<"side" | "round" | "loose", ReactNode> = {
   side: (

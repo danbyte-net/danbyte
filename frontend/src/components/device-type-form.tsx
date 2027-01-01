@@ -443,12 +443,6 @@ export function DeviceTypeForm({
             error={fieldErrors.camera}
           />
 
-          <DeviceUpsFields
-            value={ups}
-            onChange={setUps}
-            error={fieldErrors.ups}
-          />
-
           <FormSection title="Notes" card>
             <FormTextarea
               label="Description"
@@ -635,6 +629,12 @@ export function DeviceTypeForm({
               error={fieldErrors.lifecycle_url}
             />
           </FormSection>
+
+          <DeviceUpsFields
+            value={ups}
+            onChange={setUps}
+            error={fieldErrors.ups}
+          />
         </FormColumn>
       </FormColumns>
 

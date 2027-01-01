@@ -72,7 +72,7 @@ import {
 } from "./lane-edit"
 import type { At, LaneDraft, Scope, TrayRun } from "./lane-edit"
 import { LaneFields, LaneInput, lengthError } from "./lane-fields"
-import { MOVE_ROWS, SCOPE_ROWS, START_ROWS } from "./lane-pictures"
+import { MOVE_ROWS, SCOPE_ROWS } from "./lane-pictures"
 import { LaneRun } from "./lane-run"
 import { SaveTrayTypeDialog } from "./save-tray-type-dialog"
 import { StartFromMenu } from "./start-from-menu"
@@ -514,10 +514,6 @@ function LaneEditor({
         </DialogTitle>
         {canEdit && (
           <>
-            <PictureTip
-              rows={START_ROWS}
-              note="Start from replaces the lanes you have, and cables moved by hand."
-            />
             <StartFromMenu
               hasLanes={draft.lanes.length > 0}
               onLanes={(from) => edit((d) => copyLanes(d, from))}
