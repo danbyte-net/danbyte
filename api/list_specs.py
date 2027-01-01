@@ -11,6 +11,7 @@ taken from the default response, which stays the full serializer.
 """
 from __future__ import annotations
 
+import uuid
 from collections import Counter
 
 from django.contrib.contenttypes.models import ContentType
@@ -38,6 +39,7 @@ from core.models import TaggedItem
 
 from . import arrival, ip_usage, listed, software_target, support_coverage
 from .list_table import TAGS_FACET, Facet, Sort, TableSpec, by, fk, nat, value
+from .models import TRAY_LEVELS
 from .natural import natural
 
 # ─── Shared pieces ───────────────────────────────────────────────────────────
@@ -556,6 +558,63 @@ def _cable_type_labels():
     from .models import Cable
 
     return {k: str(v) for k, v in Cable._meta.get_field("type").flatchoices}
+
+
+def _tray_plan_facet() -> Facet:
+    """The floor plans of the trays; one the reader may not view has no name
+    in the rows and none here."""
+    plain = fk("floor_plan")
+
+    def count_fn(qs, request, selected):
+        from auth_api.rbac import ViewableRows
+
+        from .views import _get_active_tenant
+
+        found = plain.count(qs, request, selected)
+        plans = ViewableRows(request.user, _get_active_tenant(request))
+        plans.prime("floorplan", _uuids(b["value"] for b in found))
+        return [b for b in found if plans.may_view("floorplan", uuid.UUID(str(b["value"])))]
+
+    return Facet(kind="custom", count_fn=count_fn,
+                 filter_fn=lambda qs, request, values: qs.filter(
+                     floor_plan_id__in=_uuids(values)))
+
+
+def _uuids(values) -> list:
+    out = []
+    for v in values:
+        try:
+            out.append(uuid.UUID(str(v)))
+        except ValueError:
+            continue
+    return out
+
+
+TRAY_TABLE = TableSpec(
+    facets={
+        "tray_type": fk("tray_type", none_label="No type"),
+        "floor_plan": _tray_plan_facet(),
+        "site": fk("floor_plan__site", none_label="No site"),
+        "level": value("level", labels=dict(TRAY_LEVELS)),
+        "kind": value("kind", none_label="No kind"),
+    },
+    sorts={
+        "name": nat("name"),
+        "tray_type": nat("tray_type__name"),
+        "floor_plan": nat("floor_plan__name"),
+        "site": nat("floor_plan__site__name"),
+        "level": by("level"),
+        "kind": nat("kind"),
+        "size": by("width_mm", "side_height_mm"),
+        "updated": by("updated_at"),
+    },
+    fields=(
+        "id", "name", "kind", "color", "tray_type", "floor_plan", "site", "level",
+        "level_display", "elevation_mm", "width_mm", "side_height_mm", "capacity", "lane_names",
+        "cable_count", "hidden_cable_count", "description", "permissions",
+        "created_at", "updated_at",
+    ),
+)
 
 
 CABLE_TABLE = TableSpec(

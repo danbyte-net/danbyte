@@ -125,7 +125,7 @@ from .models import (
     AreaType, FloorPlan, FloorPlanArea, FloorPlanLabel, FloorPlanRaisedFloorArea,
     SensitivityLabel,
     FloorPlanStack,
-    FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker, TrayLaneSet,
+    FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker, TrayLaneSet, TrayType,
     FrontPort, FrontPortTemplate,
     InterfaceTemplate, DeviceTypeService,
     InstalledSoftware, IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress,
@@ -171,8 +171,11 @@ from .serializers import (
     FloorPlanAreaSerializer,
     FloorPlanLabelSerializer,
     FloorPlanRaisedFloorAreaSerializer,
+    CableTraySerializer,
     FloorPlanTraySerializer,
     TrayLaneSetSerializer,
+    TrayTypeMiniSerializer,
+    TrayTypeSerializer,
     FloorPlanWallSerializer,
     FloorPlanSerializer,
     FloorPlanStackSerializer,
@@ -6947,6 +6950,81 @@ class CableTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
         return super().destroy(request, *args, **kwargs)
 
 
+class TrayTypeViewSet(CatalogLocalityMixin, TenantScopedViewSet):
+    """Tray types (#645) - local or global under enhanced site separation, as
+    cable types are. Filters: ``?search=``, ``?usable_at=<site>``,
+    ``?default_for=<floor plan>`` (the one a new tray there gets)."""
+
+    queryset = TrayType.objects.prefetch_related(TAGS).order_by(NATURAL_NAME)
+    serializer_class = TrayTypeSerializer
+    pagination_class = StandardPagination
+    rbac_action_map = {"apply": "view"}
+
+    def get_serializer_class(self):
+        if self.action == "list" and self.request and \
+                self.request.query_params.get("picker") == "1":
+            return TrayTypeMiniSerializer
+        return TrayTypeSerializer
+
+    def get_queryset(self):
+        from .topology_views import _uuid_param
+
+        qs = super().get_queryset()
+        if self.request:
+            params = self.request.query_params
+            s = params.get("search", "").strip()
+            if s:
+                qs = qs.filter(
+                    Q(name__icontains=s) | Q(kind__icontains=s)
+                    | Q(description__icontains=s) | cf_text_q(qs.model, s)
+                )
+            plan_id = _uuid_param(params, "default_for")
+            if plan_id:
+                from auth_api import rbac
+
+                from .tray_types import default_for
+
+                tenant = _get_active_tenant(self.request)
+                plan = rbac.restrict_queryset(
+                    FloorPlan.objects.filter(pk=plan_id, tenant=tenant),
+                    self.request.user, tenant, "floorplan", "view",
+                ).select_related("location").first()
+                found = default_for(plan) if plan is not None else None
+                qs = qs.filter(pk=found.pk) if found is not None else qs.none()
+        if self.get_serializer_class() is TrayTypeSerializer:
+            qs = qs.annotate(tray_count_annotated=_visible_n(self, "trays"))
+        return restrict_for_view(self, qs)
+
+    def perform_create(self, serializer):
+        _check_unique_name(TrayType, serializer, self._tenant_or_403(), "tray type")
+        super().perform_create(serializer)
+
+    def perform_update(self, serializer):
+        _check_unique_name(TrayType, serializer, self._tenant_or_403(), "tray type")
+        super().perform_update(serializer)
+
+    def check_locality_change(self, obj, site) -> None:
+        # The default of one site is not meant for another, or for them all.
+        if getattr(site, "pk", None) != obj.owning_site_id:
+            obj.is_default = False
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+        summary="Use a tray type on its trays again",
+        description="`{trays?: [id], dry_run?}`. Without `trays`: those with nothing changed by "
+        "hand. Answers `{trays: [{id, name, floor_plan, changes, by_hand, may_change}], changed, "
+        "hidden_tray_count}`: per tray what differs from the type, and what of that was changed "
+        "on the tray since it got the type. `dry_run` writes nothing. Lanes go to the whole run "
+        "of a tray. Needs `change` on each tray.",
+    )
+    @action(detail=True, methods=["post"], url_path="apply")
+    def apply(self, request, pk=None):
+        from . import tray_types
+
+        return Response(tray_types.apply(
+            self.get_object(), request.data, request.user, self._tenant_or_403()))
+
+
 class CableViewSet(TableListMixin, BulkEditMixin, TenantScopedViewSet):
     # Unambiguous id aliases (core.query_params).
     query_param_aliases = {"device_id": "device"}
@@ -7026,6 +7104,18 @@ class CableViewSet(TableListMixin, BulkEditMixin, TenantScopedViewSet):
                 qs = qs.filter(terminations__power_feed_id=feed_id)
             # The cables with a recorded way through one rack pathway - the
             # rack's Pathways tab links here (api.cable_ways).
+            from .topology_views import _uuid_param
+
+            tray = _uuid_param(self.request.query_params, "tray")
+            if tray:
+                # The cables of a tray, for its page - of one the reader may view.
+                from auth_api import rbac
+
+                trays = rbac.restrict_queryset(
+                    FloorPlanTray.objects.filter(pk=tray, floor_plan__tenant=tenant),
+                    self.request.user, tenant, "floorplantray", "view")
+                qs = qs.filter(pk__in=FloorPlanTray.cables.through.objects.filter(
+                    floorplantray__in=trays.values("pk")).values("cable"))
             pathway = self.request.query_params.get("pathway")
             if pathway:
                 try:
@@ -13932,7 +14022,7 @@ def plan_contents(request, tenant, src, crop=None, view=None) -> dict:
             "floorplantile",
         ), FloorPlanTileSerializer),
         "trays": (visible(
-            src.trays.select_related("lane_set").prefetch_related("cables")
+            src.trays.select_related("lane_set", "tray_type").prefetch_related("cables")
             .order_by(NATURAL_NAME, "id"),
             "floorplantray",
         ), FloorPlanTraySerializer),
@@ -17274,7 +17364,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 plan.raised_floor_areas.order_by("y", "x", "id"), "floorplanraisedfloorarea",
             ), FloorPlanRaisedFloorAreaSerializer),
             ("trays", "tray_rows", seen(
-                plan.trays.select_related("lane_set").prefetch_related("cables")
+                plan.trays.select_related("lane_set", "tray_type").prefetch_related("cables")
                 .order_by(NATURAL_NAME, "id"),
                 "floorplantray",
             ), FloorPlanTraySerializer),
@@ -17320,7 +17410,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
     @staticmethod
     def _bulk_trays_spec(raw) -> list:
         """``bulk/``'s ``trays``: ``{"create": [{"key", "points", "level"?,
-        "elevation_mm"?, "name"?, "kind"?}]}`` - new trays, each with the
+        "elevation_mm"?, "name"?, "kind"?, "tray_type_id"?}]}`` - new trays, each with the
         draft's ``key`` the save's ``cable_paths`` may name in
         ``tray_order``."""
         if raw in (None, ""):
@@ -17374,9 +17464,14 @@ class FloorPlanViewSet(TenantScopedViewSet):
                     ) else p
                     for p in points
                 ]
-            data = {"name": name, "points": points, "level": item.get("level") or "overhead"}
-            for key in ("elevation_mm", "kind", "color", "capacity", "description",
-                        "width_mm", "side_height_mm", "lane_set_id", "lanes", "cable_ids"):
+            data = {"name": name, "points": points}
+            # A null says "not known" and "no type", which a type does not
+            # fill in; of the others it is the same as left out.
+            for key in ("elevation_mm", "capacity", "width_mm", "side_height_mm",
+                        "lane_set_id", "tray_type_id"):
+                if key in item:
+                    data[key] = item[key]
+            for key in ("level", "kind", "color", "description", "lanes", "cable_ids"):
                 if item.get(key) is not None:
                     data[key] = item[key]
             ser = FloorPlanTraySerializer(data=data, context=ctx)
@@ -18493,26 +18588,56 @@ class FloorPlanTileViewSet(_ViaViewMixin, _VersionCheckMixin, TenantScopedViewSe
         ]})
 
 
-class FloorPlanTrayViewSet(_ViaViewMixin, TenantScopedViewSet):
-    """Tray/conduit runs - scoped through their plan's tenant, like tiles."""
+class FloorPlanTrayViewSet(TableListMixin, _ViaViewMixin, BulkEditMixin, TenantScopedViewSet):
+    """Tray/conduit runs - scoped through their plan's tenant, like tiles.
+    Filters: ``?floor_plan=``, ``?site=``, ``?tray_type=``, ``?search=``."""
 
     snapshot_kind = "trays"
+    table_spec = list_specs.TRAY_TABLE
     queryset = FloorPlanTray.objects.select_related(
-        "floor_plan", "lane_set"
-    ).prefetch_related("cables").order_by(NATURAL_NAME)
-    serializer_class = FloorPlanTraySerializer
+        "floor_plan__site", "lane_set", "tray_type"
+    ).prefetch_related("cables").order_by(NATURAL_NAME, "pk")
+    serializer_class = CableTraySerializer
     pagination_class = StandardPagination
     tenant_field = None
+    bulk_edit = BulkEditSpec(
+        fields=("tray_type_id", "kind", "color", "level", "width_mm", "side_height_mm",
+                "capacity", "description"),
+        tags=False,
+    )
+    #: Most trays one ``fill/`` answers for.
+    FILL_MAX = 200
 
     def get_queryset(self):
         tenant = _get_active_tenant(self.request)
         if tenant is None:
             return self.queryset.none()
         qs = self.queryset.filter(floor_plan__tenant=tenant)
+        if self.is_table_view():
+            # A row counts its cables and names its lanes, no more.
+            qs = qs.defer("lane_set__placed", "points").prefetch_related(None).prefetch_related(
+                Prefetch("cables", queryset=Cable.objects.only("pk")))
         if self.request:
-            fp = self.request.query_params.get("floor_plan")
+            from .topology_views import _uuid_param
+
+            params = self.request.query_params
+            fp = params.get("floor_plan")
             if fp:
                 qs = qs.filter(floor_plan_id=fp)
+            for key, path in (("site", "floor_plan__site_id"), ("tray_type", "tray_type_id")):
+                value = _uuid_param(params, key)
+                if value:
+                    qs = qs.filter(**{path: value})
+            s = params.get("search", "").strip()
+            if s:
+                from auth_api import rbac
+
+                plans = rbac.restrict_queryset(
+                    FloorPlan.objects.filter(tenant=tenant, name__icontains=s),
+                    self.request.user, tenant, "floorplan", "view")
+                qs = qs.filter(
+                    Q(name__icontains=s) | Q(kind__icontains=s) | Q(description__icontains=s)
+                    | Q(tray_type__name__icontains=s) | Q(floor_plan__in=plans))
         return restrict_for_view(self, qs)
 
     def perform_create(self, serializer):
@@ -18520,7 +18645,76 @@ class FloorPlanTrayViewSet(_ViaViewMixin, TenantScopedViewSet):
             raise ValidationError({"floor_plan_id": "This field is required."})
         serializer.save()
 
-    rbac_action_map = {"run": "view", "layout": "view", "move_cables": "change"}
+    rbac_action_map = {
+        **BulkEditMixin.rbac_action_map, "fill": "view", "run": "view", "layout": "view",
+        "move_cables": "change",
+    }
+
+    @extend_schema(
+        request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+        summary="Change several trays at once",
+        description="`{ids: [id], fields: {tray_type_id?, replace_lanes?, kind?, color?, level?, "
+        "width_mm?, side_height_mm?, capacity?, description?}}`. Each tray is written as its own "
+        "PATCH would, all or none.",
+    )
+    @action(detail=False, methods=["post"], url_path="bulk-update")
+    @versioned_bulk
+    def bulk_update(self, request):
+        """Row by row: a tray's height moves its cables' lengths and the
+        devices on it, which a queryset update would skip."""
+        from .tray_types import give_lanes
+
+        ids = self._bulk_ids(request)
+        fields = request.data.get("fields") or {}
+        if not isinstance(fields, dict) or not fields:
+            raise ValidationError({"fields": "Provide at least one field to update."})
+        allowed = {*self.bulk_edit.fields, "replace_lanes"}
+        unknown = set(fields) - allowed
+        if unknown:
+            raise ValidationError({
+                k: f"Not bulk-editable here. Allowed: {sorted(allowed)}" for k in sorted(unknown)})
+        # A bulk edit clears a text with null.
+        fields = {k: "" if v is None and k in ("kind", "color", "description") else v
+                  for k, v in fields.items()}
+        context = {**self.get_serializer_context(), "lanes_later": True}
+        with transaction.atomic():
+            trays = list(self.get_queryset().filter(pk__in=ids))
+            was = {t.pk: t.type_values for t in trays}
+            for tray in trays:
+                ser = FloorPlanTraySerializer(tray, data=fields, partial=True, context=context)
+                if not ser.is_valid():
+                    raise ValidationError(ser.errors)
+                ser.save()
+            if fields.get("tray_type_id") and trays:
+                give_lanes(trays, trays[0].tray_type, request.user, self._tenant_or_403(),
+                           replace=fields.get("replace_lanes") is True, was=was)
+            self._assert_bulk_write_in_site_scope([t.pk for t in trays])
+        return Response({"updated": len(trays)})
+
+    @extend_schema(
+        parameters=[OpenApiParameter(
+            "ids", OpenApiTypes.STR, required=True,
+            description="The trays, by id, with commas between. At most 200.")],
+        responses=OpenApiTypes.OBJECT,
+        summary="How full the lanes of some trays are",
+        description="`{results: [{id, lanes: [{id, name, x_mm, width_mm, cable_count, "
+        "full_percent, high_mm, too_full}], full_percent, too_full}]}`, `full_percent` being "
+        "that of the fullest lane. A tray without lanes has one.",
+    )
+    @action(detail=False, methods=["get"], url_path="fill")
+    def fill(self, request):
+        from . import tray_lanes
+
+        raw = [x for x in request.query_params.get("ids", "").split(",") if x]
+        if not raw or len(raw) > self.FILL_MAX:
+            raise ValidationError({"ids": f"1 to {self.FILL_MAX} tray ids."})
+        try:
+            ids = {uuid.UUID(x) for x in raw}
+        except ValueError:
+            raise ValidationError({"ids": "Not an id."}) from None
+        trays = self.get_queryset().filter(pk__in=ids).prefetch_related(None)
+        return Response({"results": tray_lanes.fill_data(
+            list(trays), request.user, self._tenant_or_403())})
 
     @extend_schema(
         methods=["GET"], responses=OpenApiTypes.OBJECT,

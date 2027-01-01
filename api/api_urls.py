@@ -299,6 +299,7 @@ from .viewsets import (
     CabinetRoleViewSet,
     CabinetTypeViewSet,
     CableTypeViewSet,
+    TrayTypeViewSet,
     CabinetViewSet,
     CableRouteViewSet,
     CableViewSet,
@@ -509,6 +510,7 @@ router.register(r"rack-type-accessories", RackTypeAccessoryViewSet,
 router.register(r"cabinets",      CabinetViewSet,     basename="cabinet")
 router.register(r"cabinet-roles", CabinetRoleViewSet, basename="cabinet-role")
 router.register(r"cable-types",   CableTypeViewSet,   basename="cable-type")
+router.register(r"tray-types",    TrayTypeViewSet,    basename="tray-type")
 router.register(r"cabinet-types", CabinetTypeViewSet, basename="cabinet-type")
 router.register(r"device-roles",  DeviceRoleViewSet,  basename="device-role")
 router.register(r"platform-groups", PlatformGroupViewSet, basename="platform-group")

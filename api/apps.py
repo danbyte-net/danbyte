@@ -78,6 +78,10 @@ class ApiConfig(AppConfig):
         from . import tray_lanes
 
         tray_lanes.connect_signals()
+        # A site's default tray type isn't every site's when the site goes.
+        from . import tray_types
+
+        tray_types.connect_signals()
         # A stack's auto-connect cables follow its members (api.stack_cables).
         from . import stack_cables
 
