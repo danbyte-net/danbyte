@@ -7740,6 +7740,7 @@ class CableTypePartSerializer(serializers.ModelSerializer):
         return color_name(obj.color)
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)
         attrs["part_number"] = (attrs.get("part_number") or "").strip()
         attrs["color"] = (attrs.get("color") or "").lower()
         if not attrs["part_number"] and not attrs["color"] and attrs.get("length") is None:

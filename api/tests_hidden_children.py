@@ -7,7 +7,7 @@ leaves the rows alone that the editor was not shown."""
 from __future__ import annotations
 
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from rest_framework import serializers
 from rest_framework.test import APITestCase
 
@@ -165,6 +165,7 @@ class HiddenChildrenTests(APITestCase):
         body = self._get("/api/monitoring/settings/", self.admin).json()
         self.assertEqual(len(body["arp_source_devices"]), 2)
 
+    @override_settings(DISCOVERY_ENABLED=True)
     def test_discovery_profile_scope(self):
         IntegrationSettings.objects.create(tenant=self.tenant, discovery_enabled=True)
         p = InventoryProfile.objects.create(tenant=self.tenant, name="p")

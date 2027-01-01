@@ -57,7 +57,8 @@ User = get_user_model()
 # installation's.
 # And the addresses it uses: a question of its own, so that each part of it has
 # an index (api.ip_usage).
-DEVICE_DETAIL_QUERIES = 11
+# And its place on a floor plan (#629): the fields of how it is mounted.
+DEVICE_DETAIL_QUERIES = 12
 # The VM's: the user, the tenant, the VM row with its tab counts, then its
 # tags, disks and device profiles, the end-of-life settings, and whether
 # vulnerability data is on.

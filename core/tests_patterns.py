@@ -32,6 +32,8 @@ KNOWN = {
     "vulnerabilities/identifiers.py:_release_number": "a table in the same file",
     # The database's own engine, which doesn't go back over what it read; a
     # pattern it finds too large it refuses (core.expressions.regex_error).
+    "api/cable_types.py:_part_no_q": "PostgreSQL, a whole number",
+    "api/cable_types.py:_text_q": "PostgreSQL, a whole number",
     "api/list_table.py:_cmp": "PostgreSQL",
     "audit/api.py:get_queryset": "PostgreSQL, escaped names",
     "compliance/interfaces.py:_is_speed": "PostgreSQL, two numbers",
