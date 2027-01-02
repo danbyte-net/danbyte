@@ -49,6 +49,23 @@ const gap = (a: readonly number[], b: readonly number[]) =>
   Math.hypot(...a.map((v, i) => v - b[i]))
 
 describe("where the room flies to for one object", () => {
+  it("stands behind the rack for a power strip hung at its side", () => {
+    const pdu = device("pdu", 1, {
+      position: null,
+      u_height: 0,
+      mount: "side_left",
+      face: "",
+    })
+    const t = rackTile([pdu])
+    const vp = objectViewpoint(scene(t), t, "pdu")!
+    const rack = objectViewpoint(scene(t), t)!
+    // The other end than the rack's front, and the strip, not the rack's foot.
+    expect(vp.position[2] - vp.target[2]).toBeGreaterThan(1)
+    expect(rack.position[2] - rack.target[2]).toBeLessThan(0)
+    expect(vp.target[0]).not.toBeCloseTo(rack.target[0], 1)
+    expect(vp.target[1]).toBeGreaterThan(0.4)
+  })
+
   it("stands close to a device in its rack, at its own height", () => {
     const t = rackTile([device("low", 2), device("high", 40)])
     const low = objectViewpoint(scene(t), t, "low")!

@@ -105,7 +105,7 @@ import {
 } from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
 import { doorKey, setDoorOpen } from "./door-state"
-import { boxViewpoint, objectViewpoint } from "./object-viewpoint"
+import { boxViewpoint, objectViewpoint, stripEnd } from "./object-viewpoint"
 import type { Viewpoint } from "./object-viewpoint"
 import type { SceneFocus } from "./scene-focus"
 import { Room } from "./room"
@@ -1107,7 +1107,12 @@ export default function FloorScene3D({
     const racked = t.rack?.devices.find((x) => x.id === focusTarget.deviceId)
     if (t.rack && racked) {
       // Not behind the door: both leaves of a split one.
-      const side = racked.face === "rear" ? "rear" : "front"
+      const side =
+        racked.position == null
+          ? stripEnd(racked)
+          : racked.face === "rear"
+            ? "rear"
+            : "front"
       for (const leaf of [0, 1])
         setDoorOpen(doorKey(t.rack.id, side, leaf), true)
     }

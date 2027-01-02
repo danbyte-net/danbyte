@@ -8,8 +8,11 @@ import {
   floorTopM,
   rackFootprintM,
   rackViewpoint,
+  effectiveMount,
+  sideStripBoxM,
+  tileWorldPose,
 } from "./world"
-import type { ScenePayload, SceneTile } from "./world"
+import type { SceneDevice, ScenePayload, SceneTile } from "./world"
 
 export interface Viewpoint {
   target: [number, number, number]
@@ -29,6 +32,43 @@ function stepBack(vp: Viewpoint, dist: number): Viewpoint {
   }
 }
 
+/** The end of its rack a strip hung at the side is reached from. */
+export const stripEnd = (dev: Pick<SceneDevice, "face">): "front" | "rear" =>
+  dev.face === "front" ? "front" : "rear"
+
+/** How far outside the rack, and how far to the side its outlets face, one
+ * stands to see a hung strip, m. */
+const STRIP_OUT_M = 1.3
+const STRIP_ASIDE_M = 1.1
+
+/** Before the rack's end the strip hangs in, on the side its outlets face. */
+function stripViewpoint(
+  plan: ScenePayload["plan"],
+  tile: SceneTile,
+  dev: SceneDevice
+): Viewpoint {
+  const { width, depth } = rackFootprintM(tile.rack!)
+  const s = sideStripBoxM(tile.rack!, dev, width, depth)
+  const tops = s.seat
+    ? Object.values(dev.strip_ports ?? {}).map((p) => p[1])
+    : []
+  const y = s.y + (tops.length ? Math.max(...tops) : s.h) / 2
+  const { centre, rotY } = tileWorldPose(plan, tile)
+  const at = (x: number, z: number): Viewpoint["target"] => [
+    centre[0] + x * Math.cos(rotY) + z * Math.sin(rotY),
+    y,
+    centre[1] - x * Math.sin(rotY) + z * Math.cos(rotY),
+  ]
+  const end = stripEnd(dev) === "front" ? -1 : 1
+  return {
+    target: at(s.x, s.z),
+    position: at(
+      s.x + (s.seat?.out[0] ?? 0) * STRIP_ASIDE_M,
+      end * (depth / 2 + STRIP_OUT_M)
+    ),
+  }
+}
+
 /** Where to stand to look at the object of a tile, or at one device in its
  * rack (`deviceId`): in front of its face, as a double-click on it goes.
  * Null for a tile that is none of these. */
@@ -44,6 +84,8 @@ export function objectViewpoint(
       ? tile.rack.devices.find((d) => d.id === deviceId)
       : undefined
     if (!dev) return rackViewpoint(plan, tile, height, "front")
+    if (dev.position == null && effectiveMount(tile.rack, dev))
+      return stripViewpoint(plan, tile, dev)
     const box = deviceBoxM(tile.rack, dev, width, depth)
     const vp = deviceViewpoint(plan, tile, box)
     const face = Math.abs(box.dz) + box.dd / 2
