@@ -30,6 +30,15 @@ come first, with **Place at GPS position**.
 When you drop a device in another room's area, a card offers **Set room**. It needs *change* on
 the device. To do it for the whole floor, choose **Place… → Set rooms from areas…**.
 
+## Show on floor plan {#show-on-floor-plan}
+
+On the page of a rack, cabinet, device or room, press **Show on floor plan**. The plan opens close up
+on the object, with a ring around it and its panel open. For a device in a rack or cabinet, the
+ring is around the rack or cabinet and the panel shows the device.
+
+The arrow beside the button has **Floor plan 3D**. It goes right up to the device. In a rack, the door in front of it opens.
+When the object is on several plans, pick one in the list.
+
 ## Other tiles {#open-a-tile-type}
 
 Aisles, cooling units, cameras and other things on a floor are tiles with a *tile type*. Add the

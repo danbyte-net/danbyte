@@ -10,6 +10,7 @@ import type {
 import { Loading } from "@/components/loading"
 
 import type { Building3D, SceneEdit } from "@/components/floorplan3d/scene"
+import type { SceneFocus } from "@/components/floorplan3d/scene-focus"
 
 import type { CameraView } from "./camera-view"
 import { LinkedObjectLink } from "./linked-object-link"
@@ -84,11 +85,7 @@ export function PlanScene3D({
   /** A device clicked: the plan's device panel. */
   onOpenDevice?: (tileId: string, deviceId: string) => void
   /** Fly to a cable's run or a tile; a new `n` flies again. */
-  focusTarget?: {
-    kind: "cable" | "tile" | "tray"
-    id: string
-    n: number
-  } | null
+  focusTarget?: SceneFocus | null
   prefs: PlanViewPrefs
   capacity: PlanCapacity
   rackFocus: { tileId: string; n: number } | null

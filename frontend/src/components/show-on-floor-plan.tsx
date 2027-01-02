@@ -1,6 +1,7 @@
+import { Fragment } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, LayoutGrid, MapPin } from "lucide-react"
+import { Box, ChevronDown, LayoutGrid, MapPin } from "lucide-react"
 
 import { apiAll } from "@/lib/api-all"
 import type { FloorPlanRegionArea, FloorPlanTile } from "@/lib/api"
@@ -9,6 +10,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
@@ -81,7 +84,11 @@ export function ShowOnFloorPlan({
               planId: tile.floor_plan.id,
               name: tile.floor_plan.name,
               via: by,
-              search: { tile: tile.id },
+              // By way of a container: the device to show in it.
+              search: {
+                tile: tile.id,
+                ...(by && deviceId ? { device: deviceId } : {}),
+              },
             },
           ]
         : []
@@ -106,20 +113,84 @@ export function ShowOnFloorPlan({
       </Button>
     )
   const first = placements[0]
-  if (placements.length === 1 && !onSiteMap)
+  // One plan: the button goes there, and the arrow beside it has the other
+  // ways to look. Several: the button lists them.
+  const only = placements.length === 1 ? first : null
+  const menu = (
+    <DropdownMenuContent align="end" className="w-auto">
+      {placements.map((p) => (
+        <Fragment key={p.key}>
+          {!only && (
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+              {label(p)}
+            </DropdownMenuLabel>
+          )}
+          <DropdownMenuItem asChild>
+            <Link
+              to="/floorplans/$id"
+              params={{ id: p.planId }}
+              search={p.search}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" /> Floor plan 2D
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link
+              to="/floorplans/$id"
+              params={{ id: p.planId }}
+              search={{ ...p.search, viz: "3d" }}
+            >
+              <Box className="h-3.5 w-3.5" /> Floor plan 3D
+            </Link>
+          </DropdownMenuItem>
+        </Fragment>
+      ))}
+      {onSiteMap && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <Link to="/site-map" search={{ focus: onSiteMap }}>
+              <MapPin className="h-3.5 w-3.5" /> Site map
+            </Link>
+          </DropdownMenuItem>
+        </>
+      )}
+    </DropdownMenuContent>
+  )
+  if (only)
     return (
-      <Button variant="outline" size="sm" asChild>
-        <Link
-          to="/floorplans/$id"
-          params={{ id: first.planId }}
-          search={first.search}
+      <div className="flex">
+        <Button
+          variant="outline"
+          size="sm"
+          className="rounded-r-none border-r-0"
+          asChild
         >
-          <LayoutGrid className="h-3.5 w-3.5" />
-          {first.via
-            ? `On floor plan (via ${first.via})`
-            : "Show on floor plan"}
-        </Link>
-      </Button>
+          <Link
+            to="/floorplans/$id"
+            params={{ id: only.planId }}
+            search={only.search}
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            {only.via
+              ? `On floor plan (via ${only.via})`
+              : "Show on floor plan"}
+          </Link>
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-l-none px-1.5"
+              aria-label="More ways to show it"
+            >
+              <ChevronDown className="h-3 w-3 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          {menu}
+        </DropdownMenu>
+      </div>
     )
   return (
     <DropdownMenu>
@@ -130,27 +201,7 @@ export function ShowOnFloorPlan({
           <ChevronDown className="h-3 w-3 opacity-60" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto">
-        {placements.map((p) => (
-          <DropdownMenuItem key={p.key} asChild>
-            <Link
-              to="/floorplans/$id"
-              params={{ id: p.planId }}
-              search={p.search}
-            >
-              {onSiteMap && <LayoutGrid className="h-3.5 w-3.5" />}
-              {label(p)}
-            </Link>
-          </DropdownMenuItem>
-        ))}
-        {onSiteMap && (
-          <DropdownMenuItem asChild>
-            <Link to="/site-map" search={{ focus: onSiteMap }}>
-              <MapPin className="h-3.5 w-3.5" /> Site map
-            </Link>
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
+      {menu}
     </DropdownMenu>
   )
 }
@@ -161,5 +212,5 @@ interface Placement {
   planId: string
   name: string
   via: "rack" | "cabinet" | null
-  search: { tile: string } | { area: string }
+  search: { tile: string; device?: string } | { area: string }
 }

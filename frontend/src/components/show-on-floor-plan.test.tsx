@@ -92,7 +92,25 @@ describe("ShowOnFloorPlan on a cabinet's page", () => {
       { button: 0, ctrlKey: false }
     )
     const items = await screen.findAllByRole("menuitem")
-    expect(items.map((i) => i.textContent)).toEqual(["Floor 1", "What-if"])
+    expect(items.map((i) => hrefOf(i))).toEqual([
+      "/floorplans/p1?tile=t1",
+      "/floorplans/p1?tile=t1&viz=3d",
+      "/floorplans/p2?tile=t2",
+      "/floorplans/p2?tile=t2&viz=3d",
+    ])
+    expect(screen.getByText("Floor 1")).toBeTruthy()
+    expect(screen.getByText("What-if")).toBeTruthy()
+  })
+
+  it("offers the plan in 3D beside the button", async () => {
+    tiles["cabinet=c1"] = [placed("t1", "p1", "Serverrum A")]
+    mount({ cabinetId: "c1" })
+    fireEvent.pointerDown(
+      await screen.findByRole("button", { name: "More ways to show it" }),
+      { button: 0, ctrlKey: false }
+    )
+    const item = await screen.findByRole("menuitem", { name: "Floor plan 3D" })
+    expect(hrefOf(item)).toBe("/floorplans/p1?tile=t1&viz=3d")
   })
 
   it("is not there while the cabinet is on no plan", async () => {
@@ -107,11 +125,12 @@ describe("ShowOnFloorPlan on a cabinet's page", () => {
 describe("ShowOnFloorPlan by way of a container", () => {
   it("reaches a device through its cabinet's tile", async () => {
     tiles["cabinet=c1"] = [placed("t1", "p1", "Serverrum A")]
+    // The device goes along, to be shown inside it.
     mount({ deviceId: "d1", cabinetId: "c1" })
     const link = await screen.findByRole("link", {
       name: "On floor plan (via cabinet)",
     })
-    expect(hrefOf(link)).toBe("/floorplans/p1?tile=t1")
+    expect(hrefOf(link)).toBe("/floorplans/p1?tile=t1&device=d1")
   })
 
   it("says nothing of a rack on the rack's own page", async () => {
@@ -155,11 +174,13 @@ describe("ShowOnFloorPlan on a room's page", () => {
       { button: 0, ctrlKey: false }
     )
     const items = await screen.findAllByRole("menuitem")
-    expect(items.map((i) => i.textContent)).toEqual([
-      "HQ · Basement",
-      "What-if",
+    expect(screen.getByText("HQ · Basement")).toBeTruthy()
+    expect(items.map((i) => hrefOf(i))).toEqual([
+      "/floorplans/p1?area=a1",
+      "/floorplans/p1?area=a1&viz=3d",
+      "/floorplans/p2?area=a2",
+      "/floorplans/p2?area=a2&viz=3d",
     ])
-    expect(hrefOf(items[1])).toBe("/floorplans/p2?area=a2")
   })
 
   it("is not there while the room is drawn on no plan", async () => {

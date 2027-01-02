@@ -14,6 +14,7 @@ import {
   rowZoomMinK,
   tileZoomView,
   viewAt,
+  closeUp,
 } from "./plan-zoom"
 import type { AreaShape } from "./shapes"
 
@@ -140,5 +141,23 @@ describe("a click on a callout", () => {
   })
   it("leaves the view alone when it is that close already", () => {
     expect(tileZoomView(tile, { k: 4, x: 0, y: 0 }, 1200, 800, at)).toBeNull()
+  })
+})
+
+describe("a tile shown from its own page", () => {
+  it("is in the middle, and the same size whatever its own", () => {
+    const at = (w: number) =>
+      closeUp({ x: 10, y: 10, width: w, height: w }, 1000, 800, 40)
+    for (const w of [2, 6, 20]) {
+      const v = at(w)
+      expect(v.x + (10 + w / 2) * 40 * v.k).toBeCloseTo(500)
+      expect(v.y + (10 + w / 2) * 40 * v.k).toBeCloseTo(400)
+      expect(w * 40 * v.k).toBeCloseTo(240)
+    }
+  })
+
+  it("goes no nearer than the plan zooms", () => {
+    const v = closeUp({ x: 0, y: 0, width: 0.1, height: 0.1 }, 1000, 800, 40)
+    expect(v.k).toBe(4)
   })
 })
