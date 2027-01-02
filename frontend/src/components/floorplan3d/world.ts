@@ -1,3 +1,4 @@
+import type { BuildingMaterialRef } from "@/lib/api"
 import type {
   CameraDoc,
   ImagePortMarker,
@@ -320,8 +321,10 @@ export interface SceneWall {
   points: [number, number][]
   /** null = full height (the plan's ceiling). */
   height_mm: number | null
-  /** null = WALL_THICKNESS_M. */
+  /** Its own or its material's; null = WALL_THICKNESS_M. */
   thickness_mm?: number | null
+  /** Its own, else the plan's. */
+  material?: BuildingMaterialRef | null
   color: string
   openings: SceneWallOpening[]
   /** An outer wall: the building's slab follows these. */
@@ -336,6 +339,9 @@ export interface ScenePayload {
     grid_height: number
     cell_mm: number
     ceiling_mm: number
+    ceiling_material?: BuildingMaterialRef | null
+    ceiling_color?: string
+    ceiling_thickness_mm?: number | null
     background_image: string | null
     background_opacity: number
     /** The floor layer is shown (false: the room draws no picture or CAD
