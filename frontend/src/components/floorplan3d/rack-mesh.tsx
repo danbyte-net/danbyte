@@ -149,16 +149,16 @@ export interface Sel {
  * low-opacity box: full ghost geometry across a hall churned the same sort
  * and fetched textures nobody could see. Still clickable to move the focus.
  */
-export function RackMesh(props: ComponentProps<typeof RackBody>) {
+export function RackMesh(props: ComponentProps<typeof RackInView>) {
   const cablesOff = useDrawnCableWays() === "hide"
   return (
     <RackCablesOffContext.Provider value={cablesOff}>
-      <RackBody {...props} />
+      <RackInView {...props} />
     </RackCablesOffContext.Provider>
   )
 }
 
-function RackBody({
+function RackInView({
   plan,
   tile,
   check,
