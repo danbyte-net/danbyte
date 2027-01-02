@@ -502,7 +502,7 @@ function AccessoryDialog({
               label="Offset (mm)"
               hint="optional - above the base"
               type="number"
-              min={0}
+              min={-200}
               value={offset}
               onChange={setOffset}
               error={fieldErrors.mount_offset_mm}

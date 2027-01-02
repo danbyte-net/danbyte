@@ -87,6 +87,9 @@ from .speed import normalize_speed
 # the NetBox-migration affordance - a cable physically tagged "27" can map to
 # cable #27 - see issue #82.
 
+#: How far below the lowest unit a side-mounted strip may start, in mm.
+MOUNT_OFFSET_MIN_MM = -200
+
 
 class NumIdSequence(models.Model):
     """Per-(tenant, model) monotonic counter backing ``NumIdMixin``.
@@ -3036,9 +3039,11 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
                    "``face`` stays meaningful - it says which channel "
                    "(front/rear) the strip lives in; blank shows it on both."),
     )
-    mount_offset_mm = models.PositiveSmallIntegerField(
+    mount_offset_mm = models.SmallIntegerField(
         null=True, blank=True,
-        help_text="Bottom of the side-mounted strip above the base plate.",
+        validators=[MinValueValidator(MOUNT_OFFSET_MIN_MM)],
+        help_text=("Bottom of the side-mounted strip above the lower edge of "
+                   "the lowest unit; negative when it starts below it."),
     )
     mount_span_u = models.PositiveSmallIntegerField(
         null=True, blank=True,
@@ -7771,7 +7776,9 @@ class RackTypeAccessory(TimestampedModel):
         help_text=("Which channel the strip bolts into. Blank draws it on "
                    "both elevations, which is rarely what a real PDU does."),
     )
-    mount_offset_mm = models.PositiveSmallIntegerField(null=True, blank=True)
+    mount_offset_mm = models.SmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(MOUNT_OFFSET_MIN_MM)],
+    )
     mount_span_u = models.PositiveSmallIntegerField(
         null=True, blank=True,
         validators=[MinValueValidator(1), MaxValueValidator(60)],

@@ -106,6 +106,14 @@ class ZeroUMountTests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("mount", r.json())
 
+    def test_a_strip_may_start_a_little_below_the_lowest_unit(self):
+        r = self._post("pdu", self.dt_pdu, mount="side_left", mount_offset_mm=-4)
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["mount_offset_mm"], -4)
+        r = self._post("pdu-b", self.dt_pdu, mount="side_right", mount_offset_mm=-201)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("mount_offset_mm", r.json())
+
     def test_valid_mount_roundtrips(self):
         r = self._post(
             "pdu-a", self.dt_pdu,
