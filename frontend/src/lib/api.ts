@@ -2980,7 +2980,7 @@ export interface Device {
   /** The rack's 0U channel (a rack pathway row) it sits in, or null. */
   mount_pathway?: string | null
   /** Which of its type's ear positions it is fitted at; "" the default. */
-  ear_position?: "front" | "mid" | "rear" | "reversed" | ""
+  ear_position?: "front" | "mid" | "rear" | "reversed" | "none" | ""
   /** How it sits on the rails (api.rack_mount), read-only. */
   rack_mount?: RackMountInfo
   /** Read-only, derived from the device type. */
@@ -3039,7 +3039,7 @@ export interface DeviceWritePayload {
   mount_pathway_id?: string | null
   /** The same by the 0U channel's key; an inherited one is pinned. "" clears. */
   mount_pathway_key?: string
-  ear_position?: "front" | "mid" | "rear" | "reversed" | ""
+  ear_position?: "front" | "mid" | "rear" | "reversed" | "none" | ""
   /** A rail sets its cabinet; a rail without an offset takes the first gap
    * from the left the device fits in. */
   cabinet_id?: string | null

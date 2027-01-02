@@ -8,6 +8,8 @@
  */
 
 export type EarPosition = "front" | "mid" | "rear" | "reversed"
+/** What a device picks: a position, or loose brackets left off. */
+export type EarChoice = EarPosition | "none"
 export type RailKind = "none" | "fixed" | "sliding"
 
 /** A device type's stored `rack_mount` block. Null: not recorded. */
@@ -16,6 +18,9 @@ export interface RackMountBlock {
   positions: Partial<Record<EarPosition, number>>
   default: EarPosition | ""
   rails: RailKind
+  /** Brackets from the box: the type's size and photos are the case's, and
+   * its model shows them only in a rack. */
+  ears_loose?: boolean
   /** The ear plate's thickness (mm); left out, `EAR_PLATE_MM`. */
   ear_mm?: number
   /** A 0U strip: where its bottom hangs above the lowest unit's lower edge
@@ -45,6 +50,8 @@ export interface RackMountInfo {
   reversed?: boolean
   /** The ear plate's thickness (mm). Optional for older payloads. */
   ear_mm?: number
+  /** Its ears are loose brackets (`ears` false: left off). */
+  ears_loose?: boolean
 }
 
 export const EAR_POSITIONS: EarPosition[] = ["front", "mid", "rear", "reversed"]
@@ -54,6 +61,20 @@ export const EAR_POSITION_LABELS: Record<EarPosition, string> = {
   mid: "Mid",
   rear: "Rear",
   reversed: "Reversed",
+}
+
+export const EAR_CHOICE_LABELS: Record<EarChoice, string> = {
+  ...EAR_POSITION_LABELS,
+  none: "No brackets",
+}
+
+/** What a device of the type may pick: its positions, and no brackets where
+ * they are loose. */
+export function earChoices(
+  block: RackMountBlock | null | undefined
+): EarChoice[] {
+  const offered = earPositions(block)
+  return block?.ears && block.ears_loose ? [...offered, "none"] : offered
 }
 
 /** The positions a type offers, in order (front only when not recorded;
@@ -76,8 +97,16 @@ export function rackMountOf(
   const plate = { ear_mm: block?.ear_mm ?? EAR_PLATE_MM }
   if (!block)
     return { ears: true, position: "front", ...none, rails: "none", ...plate }
-  if (!block.ears)
-    return { ears: false, position: "", ...none, rails: block.rails, ear_mm: 0 }
+  const loose = block.ears_loose ? { ears_loose: true } : {}
+  if (!block.ears || (block.ears_loose && earPosition === "none"))
+    return {
+      ears: false,
+      position: "",
+      ...none,
+      rails: block.rails,
+      ear_mm: 0,
+      ...loose,
+    }
   const offered = earPositions(block)
   if (offered.length === 0)
     return {
@@ -102,6 +131,7 @@ export function rackMountOf(
     rails: block.rails,
     reversed,
     ...plate,
+    ...loose,
   }
 }
 
@@ -187,6 +217,12 @@ export function hasEars(info: RackMountInfo | null | undefined): boolean {
   return info?.ears ?? true
 }
 
+/** Whether a device's case is narrower than the rack: one without ears, or
+ * held by loose brackets. It is drawn at its recorded size. */
+export function isOwnSize(info: RackMountInfo | null | undefined): boolean {
+  return !hasEars(info) || !!info?.ears_loose
+}
+
 /** Why `block` (a form's) can't be saved, or null - the API's rules. */
 export function rackMountError(block: RackMountBlock): string | null {
   if (!block.ears) return null
@@ -211,6 +247,7 @@ export function rackMountError(block: RackMountBlock): string | null {
 /** A form's rack-mount state: mm as text, "" for a position not offered. */
 export interface RackMountDraft {
   ears: boolean
+  ears_loose: boolean
   front: string
   mid: string
   rear: string
@@ -229,6 +266,7 @@ export function rackMountDraft(
   const t = (v: number | undefined) => (v === undefined ? "" : String(v))
   return {
     ears: block?.ears ?? true,
+    ears_loose: block?.ears_loose ?? false,
     front: t(block?.positions.front),
     mid: t(block?.positions.mid),
     rear: t(block?.positions.rear),
@@ -253,6 +291,7 @@ export function rackMountPayload(d: RackMountDraft): RackMountBlock | null {
   const side = d.side_offset_mm.trim()
   if (
     d.ears &&
+    !d.ears_loose &&
     Object.keys(positions).length === 0 &&
     d.rails === "none" &&
     ear === "" &&
@@ -264,6 +303,7 @@ export function rackMountPayload(d: RackMountDraft): RackMountBlock | null {
     positions,
     default: d.ears ? d.default : "",
     rails: d.rails,
+    ...(d.ears && d.ears_loose ? { ears_loose: true } : {}),
     ...(ear !== "" ? { ear_mm: Number(ear) } : {}),
     ...(side !== "" ? { side_offset_mm: Number(side) } : {}),
   }
@@ -283,8 +323,9 @@ export function rackMountSummary(
       return p === block.default ? `${s} (default)` : s
     })
     .join(" · ")
+  const loose = block.ears_loose ? "loose brackets" : ""
   const plate = block.ear_mm != null ? `${block.ear_mm} mm ears` : ""
-  return [pos, plate, rails].filter(Boolean).join(", ")
+  return [pos, loose, plate, rails].filter(Boolean).join(", ")
 }
 
 /** Where a 0U type's strip hangs: "16 mm above the base". Null: not given. */
@@ -306,7 +347,8 @@ const RACK_U_MM = 44.45
  * block's width and height): a type without ears and with a recorded
  * width or height - a desktop router on a shelf - is drawn at its real
  * size, centred across the rack face and standing on its lowest unit, as
- * the 3D racks stand it. Null for gear with ears (or not recorded, which
+ * the 3D racks stand it; one with loose brackets too, its photos being the
+ * case's. Null for gear with ears (or not recorded, which
  * has them), a 0U type, or no recorded size: it fills its block.
  */
 export function shelfFaceFraction(
@@ -318,7 +360,8 @@ export function shelfFaceFraction(
     rack_width?: string
   }
 ): { w: number; h: number } | null {
-  if (!block || block.ears || size.u_height <= 0) return null
+  if (!block || (block.ears && !block.ears_loose) || size.u_height <= 0)
+    return null
   if (!size.width_mm && !size.height_mm) return null
   const face = size.rack_width === "half" ? RACK_FACE_MM / 2 : RACK_FACE_MM
   const frac = (v: number | null | undefined, of: number) =>

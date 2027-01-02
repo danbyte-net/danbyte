@@ -123,10 +123,44 @@ export interface ModelEntry {
   scene: THREE.Group | null
   /** Its triangles, once loaded. */
   triangles: number
-  /** Its own bounding box, as authored. */
+  /** Its own bounding box, as authored - without loose brackets. */
   box: THREE.Box3 | null
+  /** Its loose rack brackets' box, if it has them (`LOOSE_EARS`). */
+  earsBox?: THREE.Box3 | null
   /** The bays and covers it names (`bay:` / `empty:` nodes). */
   anchors: { bays: string[]; empties: string[] }
+}
+
+/** The node of a desktop box's loose rack brackets (api.model_anchors):
+ * hidden in every model, shown where a rack holds the device by them, and
+ * no part of its size. */
+const LOOSE_EARS = "Rack_Ears_Loose"
+
+const looseEars = (root: THREE.Object3D) => root.getObjectByName(LOOSE_EARS)
+
+/** Show a copy's loose brackets. */
+export function showLooseEars(root: THREE.Object3D) {
+  const ears = looseEars(root)
+  if (ears) ears.visible = true
+}
+
+/** A loaded model's box without its loose brackets, and theirs; hides
+ * them. */
+export function measureModel(scene: THREE.Object3D): {
+  box: THREE.Box3
+  earsBox: THREE.Box3 | null
+} {
+  const ears = looseEars(scene)
+  if (!ears?.parent)
+    return { box: new THREE.Box3().setFromObject(scene), earsBox: null }
+  const parent = ears.parent
+  scene.updateMatrixWorld(true)
+  const earsBox = new THREE.Box3().setFromObject(ears)
+  parent.remove(ears)
+  const box = new THREE.Box3().setFromObject(scene)
+  parent.add(ears)
+  ears.visible = false
+  return { box, earsBox }
 }
 
 const NO_ANCHORS = { bays: [] as string[], empties: [] as string[] }
@@ -327,13 +361,14 @@ function load(url: string, slot: CacheSlot) {
     .then((scene) => {
       // Measured as saved, as the server does; drawn with its joints at
       // rest.
-      const box = new THREE.Box3().setFromObject(scene)
+      const { box, earsBox } = measureModel(scene)
       turnJoints(scene, null)
       done({
         status: "ready",
         scene,
         triangles: countTriangles(scene),
         box,
+        earsBox,
         anchors: anchorNames(scene),
       })
     })

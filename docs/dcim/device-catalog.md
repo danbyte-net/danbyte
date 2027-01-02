@@ -62,12 +62,13 @@ The **Rack mounting** card is for devices whose ears can be put in other places 
 | Field | |
 |---|---|
 | **Rack ears** | Off for a device on a shelf or on sliding rails |
+| **Loose brackets** | For a small box whose long rack brackets come loose in the carton. Width and photos are the box without them. In 3D they show only in a rack |
 | **Front**, **Mid**, **Rear (mm)** | How far the front of the device stands before the ears. 0 is level. Leave out the places it doesn't have |
 | **Reversed (mm)** | For a device that is turned round, with its rear to the front of the rack |
 | **Default position** | The one it comes with |
 | **Ear plate (mm)** | 0.5 to 10. Empty is 2 |
 
-A device then has **Ear position** on its form. You can't remove a position that a device uses.
+A device then has **Ear position** on its form. With loose brackets, pick **No brackets** for a box that stands on a shelf. You can't remove a position that a device uses.
 
 ## Camera lenses {#camera-lenses}
 

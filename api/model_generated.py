@@ -214,7 +214,8 @@ def spec_of(owner) -> dict:
         "width_mm": float(owner.width_mm) if owner.width_mm else None,
         "height_mm": float(owner.height_mm) if owner.height_mm else None,
         "depth_mm": float(owner.depth_mm) if owner.depth_mm else None,
-        "ears": mount.get("ears") if mount else None,
+        # Loose brackets are not part of the box.
+        "ears": mount.get("ears") and not mount.get("ears_loose") if mount else None,
         "ear_mm": mount.get("ear_mm") if mount else None,
         "ports": ports,
         "bays": [{"name": b.name, "position": b.position or ""} for b in bays],

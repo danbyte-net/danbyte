@@ -755,6 +755,7 @@ class _Checker:
         if kind == "device-type":
             for message in lens_findings(data, anchors):
                 self.add("warning", rel, message, row)
+            self.loose_ears(rel, data, doc, row)
         bays, ports, leds = anchors["bays"], anchors["ports"], anchors["leds"]
         row.bays, row.ports, row.leds = len(bays), len(ports), len(leds)
         bay_names = set(_names(data, "module-bays"))
@@ -853,6 +854,27 @@ class _Checker:
             # A module type's photos are the library's (its website shows
             # them); Danbyte doesn't import them and they aren't strays.
             self.catalog_photos(block)
+
+    def loose_ears(self, rel: str, data: dict, doc: dict, row: Part) -> None:
+        """Loose rack brackets are one node of their own, in a type that
+        says so, with nothing else in it."""
+        from .model_anchors import LOOSE_EARS, PREFIXES, _subtree
+
+        nodes = [n if isinstance(n, dict) else {} for n in doc.get("nodes") or []]
+        found = [i for i, n in enumerate(nodes) if n.get("name") == LOOSE_EARS]
+        mount = data.get("rack_mount")
+        said = isinstance(mount, dict) and mount.get("ears_loose") is True
+        if said and not found:
+            self.add("error", rel, f"rack_mount.ears_loose needs a {LOOSE_EARS} node.", row)
+        elif found and not said:
+            self.add("error", rel, f"{LOOSE_EARS} needs ears_loose: true in rack_mount.", row)
+        if len(found) > 1:
+            self.add("error", rel, f"{LOOSE_EARS} is there {len(found)} times.", row)
+        for i in found:
+            for n in _subtree(doc, i):
+                name = str(nodes[n].get("name") or "")
+                if name.startswith(PREFIXES):
+                    self.add("error", rel, f"{name} is inside {LOOSE_EARS}.", row)
 
     def views(self, kind, path, rel, block, anchors, doc, data, row) -> None:
         """``model3d.views`` and ``model3d.inside`` (api.model_views)."""

@@ -230,14 +230,30 @@ def _corners(lo, hi):
     return [[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
 
 
+#: The node of a desktop box's loose rack brackets (``rack_mount.ears_loose``):
+#: shown only in a rack, and no part of the model's size.
+LOOSE_EARS = "Rack_Ears_Loose"
+
+
+def _loose_ears(doc: dict, world: dict) -> set[int]:
+    """The nodes of the loose brackets, if the model has them."""
+    nodes = doc.get("nodes") or []
+    return {n for i in world if nodes[i].get("name") == LOOSE_EARS
+            for n in _subtree(doc, i)}
+
+
 def scene_box(doc: dict, world: dict | None = None):
     """The bounding box of every mesh as authored (each mesh's accessor box
     through its world matrix) - what three's ``Box3.setFromObject`` gives
-    the loaded scene. None when the file has no meshes."""
+    the loaded scene - without its loose brackets. None when the file has
+    no meshes."""
     world = _world(doc) if world is None else world
     nodes = doc.get("nodes") or []
     lo, hi = [math.inf] * 3, [-math.inf] * 3
+    loose = _loose_ears(doc, world)
     for i, m in world.items():
+        if i in loose:
+            continue
         box = _mesh_box(doc, nodes[i].get("mesh"))
         if box is None:
             continue

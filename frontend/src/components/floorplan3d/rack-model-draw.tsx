@@ -26,9 +26,11 @@ import {
   MODEL_TRIANGLE_LIMIT,
   ModelOverlays,
   backInModel,
+  fitMatrix,
   fittedModel,
   readyParts,
   sceneTriangleBudget,
+  showLooseEars,
   useDeviceModels,
 } from "./device-model"
 import type { ModelEntry, ReadyPart } from "./device-model"
@@ -118,6 +120,8 @@ export interface RackModelDraw {
   pose: SlotPose
   bays: ModelBay[] | null
   emptyMode: ModelEmptyMode
+  /** Its loose brackets show. */
+  ears?: boolean
   /** Devices sharing it (and the level) draw as one instanced group. */
   groupKey: string
 }
@@ -192,6 +196,8 @@ export interface ModelSlot {
   fullOnly?: boolean
   /** Wants its full model at any size on screen; the budget still decides. */
   alwaysFull?: boolean
+  /** Its loose brackets hold it: they show. */
+  ears?: boolean
   /** The box its model is fitted into (m); an axis left out is free. */
   target: { w?: number; h?: number; d?: number }
   /** Where the fitted model (its upright size, m, and its origin) stands
@@ -263,6 +269,7 @@ export function useRackModels({
                 ),
                 face: target.w,
                 target,
+                ears: !!d.rack_mount?.ears_loose && d.rack_mount.ears,
                 // Stood by its origin, the front of its ears (spec §3).
                 pose: (size, origin) =>
                   rackSlotPose(rack, d, rackDepthM, size, origin),
@@ -460,6 +467,7 @@ export function useSlotModels({
         partEntries
       )
       const fit = sharedFit(entry, m, d.target)
+      const ears = !!d.ears && !!entry.earsBox
       const bays = m.bays?.length ? m.bays : null
       const emptyMode = m.empty_mode ?? "filler"
       out.set(id, {
@@ -472,10 +480,17 @@ export function useSlotModels({
           y: fit.position[1],
           z: fit.position[2],
           generated: !!m.generated,
+          earsY: ears
+            ? entry
+                .earsBox!.clone()
+                .applyMatrix4(fitMatrix(fit))
+                .getCenter(new THREE.Vector3()).y
+            : undefined,
         }),
         bays,
         emptyMode,
-        groupKey: instanceGroupKey(
+        ears,
+        groupKey: `${ears ? "ears\u0000" : ""}${instanceGroupKey(
           url,
           parts.map((r) => ({
             bay: r.bay,
@@ -483,7 +498,7 @@ export function useSlotModels({
           })),
           bays,
           emptyMode
-        ),
+        )}`,
       })
     }
     return out
@@ -585,7 +600,7 @@ export function sharedAssembly(
     RackModelDraw,
     "entry" | "parts" | "bays" | "emptyMode" | "groupKey"
   > &
-    Partial<Pick<RackModelDraw, "fit">>
+    Partial<Pick<RackModelDraw, "fit" | "ears">>
 ): SharedAssembly {
   const scene = draw.entry.scene!
   let byKey = assemblies.get(scene)
@@ -607,6 +622,7 @@ export function sharedAssembly(
       draw.emptyMode,
       draw.fit ? upInModel(draw.fit.rotation) : undefined
     )
+    if (draw.ears) showLooseEars(root)
     a = { root, drawn, meshes: partMeshes(root) }
     byKey.set(draw.groupKey, a)
   }

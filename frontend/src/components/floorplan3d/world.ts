@@ -18,7 +18,7 @@ import {
 import {
   earPlateM,
   faceplateOffsetM,
-  hasEars,
+  isOwnSize,
   isReversed,
 } from "@/lib/rack-mount"
 import type { RackMountInfo } from "@/lib/rack-mount"
@@ -749,7 +749,8 @@ export function rackFrontZM(
  * The real body of earless gear standing in rack units - a desktop router
  * or firewall on a shelf - from its recorded size (m): each of `w`, `h`,
  * `d` where recorded, no wider than the rail opening, no taller than its
- * units, no deeper than the rack. Null for gear with ears (it spans the
+ * units, no deeper than the rack - and of a case held by loose brackets.
+ * Null for gear with ears (it spans the
  * rack face), a 0U appliance, or without a recorded width or height: that
  * gear fills its slot as before. Drawn at this size, centred across the
  * rack, standing on its lowest unit.
@@ -762,7 +763,7 @@ export function shelfSizeM(
   >,
   rackDepthM?: number
 ): { w?: number; h?: number; d?: number } | null {
-  if (dev.u_height <= 0 || hasEars(dev.rack_mount)) return null
+  if (dev.u_height <= 0 || !isOwnSize(dev.rack_mount)) return null
   if (!dev.width_mm && !dev.height_mm) return null
   const openM = mm(OPENING_MM[rack.width] ?? PANEL_MM.opening)
   const slotH = mm(dev.u_height * PANEL_MM.uPitch)

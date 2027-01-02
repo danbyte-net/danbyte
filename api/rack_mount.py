@@ -15,7 +15,10 @@ positive toward the rack front (a recessed front fitting is negative).
 ``reversed`` (spec v1.15) is the box turned round in its U, its rear panel
 toward the rack front: its offset is the rear face's distance in front of
 the ear plane. ``ear_mm``, optional, is the ear plate's thickness (0.5-10;
-left out, the room takes 2). ``side_offset_mm``, optional, is for a 0U strip:
+left out, the room takes 2). ``ears_loose``, optional, is a
+desktop box whose brackets come loose in the carton: its size and photos are
+the case's, and its model's ``Rack_Ears_Loose`` node shows only in a rack.
+``side_offset_mm``, optional, is for a 0U strip:
 where its bottom hangs above the lower edge of the lowest unit when the
 device gives no ``mount_offset_mm`` of its own. A type without ears has no positions. Null means not recorded: ears in the
 front position, flush with the faceplate - how every type was drawn before.
@@ -37,7 +40,10 @@ EAR_MM_MIN, EAR_MM_MAX, EAR_MM_DEFAULT = 0.5, 10, 2
 #: Where a 0U strip's bottom may hang by its type (mm); the lower end is a
 #: device's own (api.models.MOUNT_OFFSET_MIN_MM).
 SIDE_OFFSET_MIN_MM, SIDE_OFFSET_MAX_MM = -200, 2000
-KEYS = {"ears", "positions", "default", "rails", "ear_mm", "side_offset_mm"}
+KEYS = {"ears", "positions", "default", "rails", "ear_mm", "side_offset_mm",
+        "ears_loose"}
+#: A device's ear position with its type's loose brackets left off.
+NO_EARS = "none"
 
 
 def normalise(raw) -> dict | None:
@@ -47,7 +53,7 @@ def normalise(raw) -> dict | None:
         return None
     if not isinstance(raw, dict):
         raise ValidationError(
-            "A mapping: ears, positions, default, rails, ear_mm, side_offset_mm.")
+            "A mapping: ears, ears_loose, positions, default, rails, ear_mm, side_offset_mm.")
     errors: dict[str, str] = {}
     unknown = sorted(set(map(str, raw)) - KEYS)
     if unknown:
@@ -56,6 +62,11 @@ def normalise(raw) -> dict | None:
     if not isinstance(ears, bool):
         errors["ears"] = "True or false."
         ears = True
+    loose = raw.get("ears_loose", False)
+    if not isinstance(loose, bool):
+        errors["ears_loose"] = "True or false."
+    elif loose and not ears:
+        errors["ears_loose"] = "A type without ears has no loose brackets."
     rails = raw.get("rails") or "none"
     if rails not in RAILS:
         errors["rails"] = f"One of {', '.join(RAILS)}."
@@ -107,6 +118,8 @@ def normalise(raw) -> dict | None:
         raise ValidationError(errors)
     out = {"ears": ears, "positions": {p: positions[p] for p in order(positions)},
            "default": default, "rails": rails}
+    if loose:
+        out["ears_loose"] = True
     if ear_mm is not None:
         out["ear_mm"] = ear_mm
     if side is not None:
@@ -119,20 +132,22 @@ def order(positions) -> list[str]:
 
 
 def positions_of(dt) -> list[str]:
-    """The ear positions a type offers (front only when not recorded)."""
+    """The ear positions a type offers (front only when not recorded);
+    loose brackets can be left off (``none``) too."""
     block = getattr(dt, "rack_mount", None) if dt is not None else None
     if not block:
         return ["front"]
     if not block.get("ears", True):
         return []
-    return order(block.get("positions") or {})
+    return order(block.get("positions") or {}) + (
+        [NO_EARS] if block.get("ears_loose") else [])
 
 
 def check_ear_position(dt, value: str) -> str | None:
     """Why ``value`` can't be a device's ear position on type ``dt``, or None."""
     if not value:
         return None
-    if value not in POSITIONS:
+    if value not in POSITIONS and value != NO_EARS:
         return f"One of {', '.join(POSITIONS)}, or blank for the type's default."
     offered = positions_of(dt)
     if not offered:
@@ -151,14 +166,17 @@ def mount_of(dt, ear_position: str = "") -> dict:
     spec §3) stands in front of the rail: the fitted position's offset less
     the front one's (0 reversed, which the room places by its rear face).
     ``ear_mm`` is the ear plate's thickness. An earless device's faceplate
-    is the origin, on the rail plane (0), as is an unrecorded type's."""
+    is the origin, on the rail plane (0), as is an unrecorded type's.
+    ``ears_loose`` is there, true, on a type whose ears are brackets from
+    the box; left off (``none``) the device is an earless one."""
     block = getattr(dt, "rack_mount", None) if dt is not None else None
     if not block:
         return {"ears": True, "position": "front", "offset_mm": 0, "shift_mm": 0,
                 "rails": "none", "reversed": False, "ear_mm": EAR_MM_DEFAULT}
-    if not block.get("ears", True):
+    loose = {"ears_loose": True} if block.get("ears_loose") else {}
+    if not block.get("ears", True) or (loose and ear_position == NO_EARS):
         return {"ears": False, "position": "", "offset_mm": 0, "shift_mm": 0,
-                "rails": block.get("rails") or "none", "reversed": False, "ear_mm": 0}
+                "rails": block.get("rails") or "none", "reversed": False, "ear_mm": 0, **loose}
     positions = block.get("positions") or {"front": 0}
     pos = ear_position if ear_position in positions else (
         block.get("default") if block.get("default") in positions else order(positions)[0])
@@ -167,7 +185,7 @@ def mount_of(dt, ear_position: str = "") -> dict:
     return {"ears": True, "position": pos, "offset_mm": int(positions[pos]),
             "shift_mm": 0 if reversed_ else int(positions[pos]) - front,
             "rails": block.get("rails") or "none", "reversed": reversed_,
-            "ear_mm": block.get("ear_mm") or EAR_MM_DEFAULT}
+            "ear_mm": block.get("ear_mm") or EAR_MM_DEFAULT, **loose}
 
 
 def side_offset_mm(device) -> int | None:

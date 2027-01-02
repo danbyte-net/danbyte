@@ -13,11 +13,12 @@ import {
 } from "react"
 import type { ReactNode, Ref } from "react"
 import {
+  EAR_CHOICE_LABELS,
   EAR_POSITION_LABELS,
-  earPositions,
+  earChoices,
   rackMountOf,
 } from "@/lib/rack-mount"
-import type { EarPosition } from "@/lib/rack-mount"
+import type { EarChoice } from "@/lib/rack-mount"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useSiteOptions } from "@/lib/use-site-options"
 import { toast } from "sonner"
@@ -837,7 +838,7 @@ export function DeviceForm({
   const rackWidth: "full" | "half" =
     selectedType?.rack_width === "half" ? "half" : "full"
   const deviceHeight = Math.max(1, selectedType?.u_height ?? 1)
-  const earOffered = earPositions(selectedType?.rack_mount)
+  const earOffered = earChoices(selectedType?.rack_mount)
   // No type is drawn, and refused, as full depth (#375).
   const fullDepth = selectedType?.is_full_depth ?? true
 
@@ -968,7 +969,7 @@ export function DeviceForm({
         ...(channelChanged ? { mount_pathway_key: pickedChannel } : {}),
         // A position the new type doesn't offer goes back to its default.
         ear_position: (earOffered as string[]).includes(earPosition)
-          ? (earPosition as EarPosition)
+          ? (earPosition as EarChoice)
           : "",
         // No offset with a rail: the server takes the first gap that fits.
         cabinet_id: cabinetId,
@@ -1668,7 +1669,7 @@ export function DeviceForm({
                       noneLabel={`Type's (${EAR_POSITION_LABELS[rackMountOf(selectedType?.rack_mount).position || "front"]})`}
                       options={earOffered.map((p) => ({
                         value: p,
-                        label: EAR_POSITION_LABELS[p],
+                        label: EAR_CHOICE_LABELS[p],
                       }))}
                       error={fieldErrors.ear_position}
                     />

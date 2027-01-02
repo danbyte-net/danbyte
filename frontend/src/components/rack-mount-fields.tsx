@@ -64,6 +64,14 @@ export function RackMountFields({
         onChange={(ears) => set({ ears })}
       />
       {value.ears && (
+        <FormCheckbox
+          label="Loose brackets"
+          info="Long brackets from the box. Width and photos are the case without them. They show in 3D only in a rack."
+          checked={value.ears_loose}
+          onChange={(ears_loose) => set({ ears_loose })}
+        />
+      )}
+      {value.ears && (
         <div className="grid gap-3 @md:grid-cols-4">
           {EAR_POSITIONS.map((p) => (
             <FormText

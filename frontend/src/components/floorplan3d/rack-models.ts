@@ -77,6 +77,9 @@ export interface ModelOrigin {
   x?: number
   y?: number
   generated?: boolean
+  /** Where the middle of its loose brackets is, above its bottom (m), when
+   * they hold it. */
+  earsY?: number
 }
 
 /** How far an origin may stand in front of its model's box, or behind
@@ -112,7 +115,13 @@ export function rackSlotPose(
   const slotH = mm(Math.max(dev.u_height, 1) * PANEL_MM.uPitch)
   // Rack gear a little short of its units is centred in them, as its ears
   // hold it; earless shelf gear (world `shelfSizeM`) stands on the lowest.
-  const lift = shelfSizeM(rack, dev) ? 0 : Math.max(0, (slotH - size[1]) / 2)
+  // A case in loose brackets hangs where they put it: they fill the units.
+  const lift =
+    origin?.earsY != null
+      ? slotH / 2 - origin.earsY
+      : shelfSizeM(rack, dev)
+        ? 0
+        : Math.max(0, (slotH - size[1]) / 2)
   const openM = mm(OPENING_MM[rack.width] ?? PANEL_MM.opening)
   const x =
     dev.rack_side === "left"
@@ -127,8 +136,9 @@ export function rackSlotPose(
   const back = origin ? origin.z + size[2] / 2 : NaN
   if (
     !reversed &&
-    back >= -ORIGIN_SLACK_M &&
-    back <= size[2] + ORIGIN_SLACK_M
+    // Loose brackets may stand well ahead of their case.
+    (origin?.earsY != null ||
+      (back >= -ORIGIN_SLACK_M && back <= size[2] + ORIGIN_SLACK_M))
   ) {
     const at = rackFrontZM(
       rack,

@@ -122,6 +122,10 @@ else its name.
 
 `label:serial` is an empty like `label:bay`, on the sticker of a device or a module, with `danbyte_w` and `danbyte_h`. Danbyte prints the serial number there, from the left edge and as large as fits. Leave that part of the sticker empty in the model, and paint fixed text such as `SN:` beside it. Without a serial number, nothing is printed. The numbers show on the device's page, not in the 3D room.
 
+### Loose rack brackets {#loose-brackets}
+
+A small box whose long brackets come loose in the carton has `ears_loose: true` in `rack_mount`. Both brackets and their screws are then one node named `Rack_Ears_Loose`, in the full and in the distance copy, with no port, bay or lamp in it. `width_mm` and the photos are the box without the brackets. Danbyte shows the node only in a rack.
+
 ## UPS and batteries {#ups}
 
 A UPS, in its device type's file:

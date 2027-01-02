@@ -813,7 +813,7 @@ class DeviceType(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin,
                   "cabinet's battery.",
     )
     # How it sits on a rack's rails (api.rack_mount, the export spec §8):
-    # {ears, positions: {front|mid|rear: mm}, default, rails}. Null = not
+    # {ears, ears_loose, positions: {front|mid|rear: mm}, default, rails}. Null = not
     # recorded: ears in front, flush with the faceplate.
     rack_mount = models.JSONField(
         null=True, blank=True, default=None,
@@ -3061,7 +3061,7 @@ class Device(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin, Mod
     # Which of its type's ear positions it is fitted at (api.rack_mount);
     # blank takes the type's default.
     EAR_POSITION_CHOICES = [("front", "Front"), ("mid", "Mid"), ("rear", "Rear"),
-                            ("reversed", "Reversed")]
+                            ("reversed", "Reversed"), ("none", "No brackets")]
     ear_position = models.CharField(
         max_length=8, choices=EAR_POSITION_CHOICES, blank=True, default="",
         db_default="",

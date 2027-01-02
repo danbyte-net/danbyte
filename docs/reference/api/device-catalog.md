@@ -22,8 +22,8 @@ The endpoints behind the [device catalog](../../dcim/device-catalog.md). Every f
 | `GET /api/device-types/<id>/library-export/` | The bundle. `?include_photos=1` puts the photos in it |
 | `POST /api/device-types/import-bundle/` | `?dry_run=1` only checks, `?replace=1` changes a type that exists |
 
-- `rack_mount` is `{"ears", "positions": {"front", "mid", "rear", "reversed"}, "default", "rails", "ear_mm", "side_offset_mm"}`, in millimetres, each at most 2,000 either way. `side_offset_mm` (-200 to 2,000) is for a 0U strip: where its bottom hangs above the base, for devices whose own `mount_offset_mm` is null. `rails` is
-  `none`, `fixed` or `sliding`. A device has `ear_position`.
+- `rack_mount` is `{"ears", "ears_loose", "positions": {"front", "mid", "rear", "reversed"}, "default", "rails", "ear_mm", "side_offset_mm"}`, in millimetres, each at most 2,000 either way. `side_offset_mm` (-200 to 2,000) is for a 0U strip: where its bottom hangs above the base, for devices whose own `mount_offset_mm` is null. `rails` is
+  `none`, `fixed` or `sliding`. A device has `ear_position`, which can also be `none` when the type has `ears_loose`.
 - `camera` is `{"lenses": [{"name", "fov_h", "fov_v", "fov_h_tele", "fov_v_tele"}]}` or null, in degrees from 0.1 to 360. The two `_tele` go together. A key that isn't one of these is refused.
 - `ups` is in [UPS and batteries](#ups).
 - `floor_pose` on one device is how it hangs and is aimed on its floor plan: `mount`, `mount_side`, `mount_drop_mm`, `mount_tilt`, `aim_pan`, `aim_tilt` and `aim_roll`, and `view` when the camera's view was set by hand (`turn`: degrees from its front, `down`: degrees below level). It is null when you may not see the
