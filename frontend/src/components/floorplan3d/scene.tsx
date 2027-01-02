@@ -532,6 +532,16 @@ export default function FloorScene3D({
   const dark = useTheme().theme === "dark"
   const textShow = useMemo<PlanTextShow>(
     () => ({
+  // Another floor: what was picked, isolated or focused belongs to the last.
+  const [onPlan, setOnPlan] = useState(planId)
+  if (onPlan !== planId) {
+    setOnPlan(planId)
+    setSelection(null)
+    setIsolation(null)
+    setTraySel(null)
+    setStructSel(null)
+    setFocusOn(false)
+  }
       labels: showPlanLabels,
       areaNames: showAreaNames,
       zoneNames: showZoneLabels,
