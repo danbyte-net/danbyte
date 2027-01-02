@@ -17,6 +17,7 @@ import {
   canRise,
   eyeStep,
   freeSpot,
+  insideSpot,
   walkDirection,
   walkStep,
   zoomBy,
@@ -79,13 +80,20 @@ const ease = (rate: number, dt: number, reduced: boolean) =>
 export function WalkRig({
   view,
   solids,
+  walls,
+  home,
 }: {
   view: ViewControl
   solids: readonly Solid[]
+  /** Those of them that are walls. */
+  walls: readonly Solid[]
+  /** The middle of what stands in the room (m). */
+  home: Spot
 }) {
   const { gl, camera, invalidate, get, controls } = useThree()
   const solidsRef = useRef(solids)
   solidsRef.current = solids
+  const startRef = useRef({ walls, home })
   const me = useRef({
     at: [0, 0] as Spot,
     yaw: 0,
@@ -120,12 +128,21 @@ export function WalkRig({
     const asked = view.walkAt
     const from: Spot = [cam.position.x, cam.position.z]
     const to: Spot = asked ? [asked[0], asked[2]] : from
-    m.at = freeSpot(to, from, solidsRef.current)
+    const inside = view.walkPicked
+      ? null
+      : insideSpot(
+          to,
+          startRef.current.home,
+          solidsRef.current,
+          startRef.current.walls
+        )
+    m.at = inside?.at ?? freeSpot(to, from, solidsRef.current)
     m.eye = m.stand = EYE_STANDING
     m.yaw = look.y
     // Beside the thing pointed at: facing it.
     const off = Math.hypot(to[0] - m.at[0], to[1] - m.at[1])
-    if (off > 0.1) m.yaw = Math.atan2(m.at[0] - to[0], m.at[1] - to[1])
+    const facing = inside?.facing ?? to
+    if (off > 0.1) m.yaw = Math.atan2(m.at[0] - facing[0], m.at[1] - facing[1])
     m.pitch = 0
     m.glide = {
       t: prefersReducedMotion() ? 1 : 0,

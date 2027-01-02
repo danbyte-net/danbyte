@@ -9,6 +9,7 @@ import {
   canRise,
   eyeStep,
   freeSpot,
+  insideSpot,
   walkDirection,
   walkStep,
   zoomBy,
@@ -141,6 +142,37 @@ describe("where one starts", () => {
     expect(p[1]).toBeGreaterThanOrEqual(0)
     // From a point on its front: straight out in front.
     expect(freeSpot([0, 0.5], [0, 5], [rack])[1]).toBeGreaterThan(0.7)
+  })
+})
+
+describe("starting from a view of the outside (#667)", () => {
+  const room = wall([
+    [0, 0],
+    [10, 0],
+    [10, 8],
+    [0, 8],
+    [0, 0],
+  ])
+  const home: Spot = [5, 4]
+
+  it("is inside, on any of its walls, facing the middle", () => {
+    for (const p of [
+      [5, 8.05],
+      [10.05, 3],
+      [3, -0.05],
+      [-0.05, 7],
+    ] as Spot[]) {
+      const s = insideSpot(p, home, room, room)!
+      expect(s.at[0]).toBeGreaterThan(0)
+      expect(s.at[0]).toBeLessThan(10)
+      expect(s.at[1]).toBeGreaterThan(0)
+      expect(s.at[1]).toBeLessThan(8)
+      expect(s.facing).toEqual(home)
+    }
+  })
+
+  it("is left alone when the floor or a rack is in the middle", () => {
+    expect(insideSpot([5, 5], home, room, room)).toBeNull()
   })
 })
 

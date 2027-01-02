@@ -2,6 +2,8 @@
 are, and says the same about each (#641)."""
 from __future__ import annotations
 
+from unittest import mock
+
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -14,10 +16,15 @@ from api.models import (
     ConfigContext,
     Device,
     DeviceRole,
+    Interface,
+    IPAddress,
     Platform,
+    Prefix,
     Region,
     Site,
     VirtualMachine,
+    VLAN,
+    VMInterface,
 )
 from api.test_utils import status_for
 from auth_api.models import ObjectPermission, UserProfile
@@ -107,6 +114,46 @@ class InventoryQueryTests(APITestCase):
                           "world": True, "p": 1})
         self.assertEqual(hosts["v0"]["config_context"],
                          {"ntp": ["a"], "dns": {"one": "tag", "two": 2, "local": 0}})
+
+    def test_the_interfaces(self):
+        """In order, each with its own addresses, VLAN and tags."""
+        self.hosts(0, 7)
+        t = self.tenant
+        vlan = VLAN.objects.create(tenant=t, vlan_id=7, name="seven")
+        prefix = Prefix.objects.create(tenant=t, cidr="192.0.2.0/24", status=status_for(t))
+        other = Tag.objects.create(tenant=t, name="A first", slug="z-last")
+        n = 0
+        for host in (*Device.objects.order_by("name"), *VirtualMachine.objects.order_by("name")):
+            device = isinstance(host, Device)
+            for name in ("e10", "e2"):
+                n += 1
+                more = {"type": "1000base-t", "virtual": False} if device else {}
+                port = (Interface if device else VMInterface).objects.create(
+                    **{"device" if device else "vm": host}, name=name, mtu=1500, vlan=vlan,
+                    speed="1G", mac_address="02:00:00:00:00:01",
+                    custom_fields={"n": n}, **more)
+                port.tags.add(self.tag, other)
+                for k, length in ((0, None), (1, 31)):
+                    IPAddress.objects.create(
+                        tenant=t, prefix=prefix, ip_address=f"192.0.2.{n * 2 + k}",
+                        mask_length=length, **{
+                            "assigned_interface" if device else "assigned_vm_interface": port})
+        whole, _ = self.read()
+        want = {"mac_address": "02:00:00:00:00:01", "mtu": 1500, "speed": "1G", "enabled": True,
+                "vlan": {"vid": 7, "name": "seven"}, "tags": ["z-last", "g"]}
+        first = {"name": "e2", **want, "custom_fields": {"n": 2}, "ip_addresses": [
+            {"address": "192.0.2.4", "cidr": "192.0.2.4/24"},
+            {"address": "192.0.2.5", "cidr": "192.0.2.5/31"}]}
+        names = {h: [i["name"] for i in v["danbyte"]["interfaces"]]
+                 for h, v in whole["_meta"]["hostvars"].items()}
+        self.assertEqual(set(map(tuple, names.values())), {("e2", "e10")})
+        device = Device.objects.order_by("name").first().name
+        self.assertEqual(whole["_meta"]["hostvars"][device]["danbyte"]["interfaces"][0],
+                         {**first, "type": "1000base-t", "virtual": False})
+        self.assertNotIn("type", whole["_meta"]["hostvars"]["v0"]["danbyte"]["interfaces"][0])
+        # The same when the hosts are read in several groups.
+        with mock.patch("api.inventory_views.HOSTS_AT_ONCE", 2):
+            self.assertEqual(self.read()[0], whole)
 
     def test_the_queries_do_not_grow(self):
         self.hosts(0, 10)

@@ -8153,6 +8153,7 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
                         )})
 
         self._apply_type(attrs, [*eff_a, *eff_b], ends_changed, tenant)
+        self._drop_fibres(attrs)
 
         # ── Fibre strands ──────────────────────────────────────────────────
         eff_type = attrs.get("type", getattr(self.instance, "type", ""))
@@ -8216,6 +8217,22 @@ class CableSerializer(TableSerializerMixin, ObjectPermsSerializerMixin, CustomFi
         if (chosen and "fiber_count" not in attrs and is_fiber_type(cable_type.medium)
                 and getattr(self.instance, "fiber_count", None) is None):
             attrs["fiber_count"] = cable_type.fiber_count
+
+    def _drop_fibres(self, attrs) -> None:
+        """A fibre cable that becomes another kind loses its number of fibres
+        (#671). Not when its strands have a name or a colour of their own:
+        somebody wrote those."""
+        from .fiber_colors import is_fiber_type
+
+        cable = self.instance
+        if cable is None or cable.fiber_count is None or "fiber_count" in attrs \
+                or is_fiber_type(attrs.get("type", cable.type)):
+            return
+        if attrs.get("strands", cable.strands):
+            raise serializers.ValidationError({
+                "cable_type_id" if "cable_type" in attrs else "type":
+                    "Its fibres have names or colours. Remove those first."})
+        attrs["fiber_count"] = None
 
     def _sync(self, cable, end, points):
         rows = [

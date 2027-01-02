@@ -40,6 +40,7 @@ KEPT = {
     "audit/access.py": REQUEST, "audit/context.py": REQUEST, "audit/registry.py": WIRED,
     "audit/upgrades.py": "an upgrade",
     "auth_api/object_types.py": CODE, "auth_api/rbac.py": REQUEST,
+    "auth_api/limits.py": "whether the database takes a pattern, by its text",
     "auth_api/saml.py": "the identity provider's own document",
     "auth_api/sso.py": "the identity provider's own document",
     "backups/storage.py": WIRED, "blueprints/versions.py": REQUEST,

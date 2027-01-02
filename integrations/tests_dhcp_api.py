@@ -178,6 +178,17 @@ class DhcpApiTests(APITestCase):
         self.assertEqual(res.status_code, 400, res.content)
         push.assert_not_called()
 
+    def test_create_scope_needs_both_ends(self):
+        """(#669)"""
+        whole = {"name": "S", "subnet": "10.88.0.0/24", "start_range": "10.88.0.5",
+                 "end_range": "10.88.0.9"}
+        for field in ("start_range", "end_range"):
+            for body in ({k: v for k, v in whole.items() if k != field},
+                         {**whole, field: None}):
+                res = self.client.post("/api/dhcp-scopes/", body, format="json")
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertEqual(list(res.json()), [field])
+
     def test_create_scope_winrm_failure_saves_nothing(self):
         from integrations.dhcp_sync import WinRMError
 

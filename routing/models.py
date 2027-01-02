@@ -1403,6 +1403,7 @@ class BGPSession(_PeerKnobs, NumIdMixin, TimestampedModel, CustomFieldsMixin, Ta
             if f == "bfd_profile" and val is None:
                 val = self.instance.bfd_profile
             out[f] = val
+        out["address_families"] = out["address_families"] or []
         settle_max_prefix(out, depth)
         extra = dict(group.extra or {}) if group is not None else {}
         extra.update(self.extra or {})

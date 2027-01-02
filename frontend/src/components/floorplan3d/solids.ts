@@ -96,6 +96,22 @@ export function tileSolids(
   })
 }
 
+/** The middle of what stands on the floor, else of the plan (m). */
+export function middleOf(
+  plan: ScenePayload["plan"],
+  solids: readonly Solid[]
+): [x: number, z: number] {
+  const n = solids.length
+  if (n === 0) {
+    const [w, d] = cellToWorld(plan, plan.grid_width, plan.grid_height)
+    return [w / 2, d / 2]
+  }
+  return [
+    solids.reduce((sum, s) => sum + s.x, 0) / n,
+    solids.reduce((sum, s) => sum + s.z, 0) / n,
+  ]
+}
+
 /** How far off the plan one can walk (m). */
 const PAST_EDGE_M = 3
 

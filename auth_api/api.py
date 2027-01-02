@@ -27,7 +27,7 @@ from api.edit_version import EditVersionMixin
 from core.json_body import ints_of, uuids_of
 from core.json_fields import JSONObjectField, JSONObjectsField
 
-from . import superuser_guard
+from . import limits, superuser_guard
 from .drf import DeploymentAdminForWrites, RBACObjectPermission
 from .models import GroupProfile, GroupStartDashboard, ObjectPermission, UserProfile
 from .permissions import can_manage_deployment, user_tenants
@@ -758,13 +758,17 @@ class ObjectPermissionSerializer(serializers.ModelSerializer):
             return attrs  # an enable/rename of an existing grant
         inst = self.instance
         types = attrs.get("object_types", getattr(inst, "object_types", None)) or []
+        constraints = attrs.get("constraints", getattr(inst, "constraints", None))
         if not any(t in types for t in ACCESS_TYPES):
+            if {"object_types", "constraints"} & set(attrs):
+                wrong = limits.problems(types, constraints)
+                if wrong:
+                    raise serializers.ValidationError({"constraints": wrong})
             return attrs
         if "site_ids" in attrs:
             has_sites = bool(attrs["site_ids"])
         else:
             has_sites = inst is not None and inst.sites.exists()
-        constraints = attrs.get("constraints", getattr(inst, "constraints", None))
         if isinstance(constraints, dict):
             constrained = bool(constraints)
         elif isinstance(constraints, list):

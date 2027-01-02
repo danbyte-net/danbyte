@@ -15,6 +15,8 @@ import logging
 from django.core.exceptions import FieldError
 from django.db.models import Q
 
+from .limits import WRONG, readable
+
 log = logging.getLogger(__name__)
 
 
@@ -231,10 +233,10 @@ def limits_of(constraints) -> list[dict] | None:
     if constraints in (None, "", {}, []):
         return None
     if isinstance(constraints, dict):
-        return [constraints]
+        constraints = [constraints]
     if not isinstance(constraints, list):
         return []
-    return [d for d in constraints if isinstance(d, dict)]
+    return [d for d in constraints if isinstance(d, dict) and readable(d)]
 
 
 def constraints_for(user, tenant, slug: str, action: str):
@@ -326,7 +328,7 @@ def _q_fits(model, q) -> bool:
     try:
         model._default_manager.filter(q)
         return True
-    except FieldError:
+    except WRONG:
         return False
 
 
@@ -562,7 +564,7 @@ def object_matches_constraints(obj, cons) -> bool:
         q |= Q(**d)
     try:
         return type(obj)._default_manager.filter(pk=obj.pk).filter(q).exists()
-    except (FieldError, ValueError, TypeError):
+    except WRONG:
         log.warning("RBAC: bad constraint evaluating object access: %r", cons)
         return False
 

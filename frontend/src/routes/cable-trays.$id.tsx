@@ -252,7 +252,7 @@ function Body({ tray: t }: { tray: CableTray }) {
               },
             ]}
           />
-          <div className="grid gap-6">
+          <div className="grid min-w-0 gap-6 *:min-w-0">
             <section>
               <h2 className="mb-2 text-[11px] font-semibold tracking-wide text-foreground uppercase">
                 From its end

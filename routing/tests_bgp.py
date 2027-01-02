@@ -141,6 +141,14 @@ class SessionTests(_Base):
             update_source="lo0",
         )
 
+    def test_without_address_families_there_is_an_empty_list(self):
+        """(#663)"""
+        r = self._post("/api/routing/bgp-sessions/", {
+            "instance_id": str(self.inst.id), "remote_address": "10.0.0.1",
+            "remote_asn": 65009})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()["effective"]["address_families"], [])
+
     def test_inherits_from_the_group_and_overrides(self):
         self.group.maximum_prefix = 1000
         self.group.allowas_in = 1

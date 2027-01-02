@@ -126,3 +126,16 @@ class PortResetTests(TestCase):
         self.assertEqual(self.post(theirs).json(), {"updated": 0})
         theirs.refresh_from_db()
         self.assertEqual(theirs.mtu, 1400)
+
+    def test_the_settings_of_a_bond_are_cleared(self):
+        """(#670)"""
+        InterfaceTemplate.objects.create(device_type=self.dt, name="Po1", type="lag")
+        Interface.objects.filter(pk=self.lag.pk).update(
+            lag_mode="802.3ad", lag_hash_policy="layer3+4", lag_miimon=100, evpn_mh_uplink=True)
+        labels = {c["label"] for c in self.post(self.lag, dry_run=True).json()["ports"][0]["changes"]}
+        self.assertEqual(labels, {"Bond mode", "Hash policy", "MII monitor interval",
+                                  "EVPN multihoming uplink"})
+        self.assertEqual(self.post(self.lag).status_code, 200)
+        self.lag.refresh_from_db()
+        self.assertEqual((self.lag.lag_mode, self.lag.lag_hash_policy, self.lag.lag_miimon,
+                          self.lag.evpn_mh_uplink), ("", "", None, False))

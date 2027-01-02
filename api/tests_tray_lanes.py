@@ -130,6 +130,9 @@ class RunTests(_Lanes):
         ]}, status=400)["lanes"]
         self.assertEqual(set(bad[0]), {"width_mm"})
         self.assertEqual(set(bad[1]), {"name", "takes", "lay", "bundle_size", "tag"})
+        for tag in (["x"], {"a": 1}, 5, True):   # (#669)
+            bad = self.put({"lanes": [{"name": "A", "tag": tag}]}, status=400)["lanes"]
+            self.assertEqual(set(bad[0]), {"tag"})
         self.put({"lanes": "x"}, status=400)
         self.put({"lanes": [DATA] * 13}, status=400)
         self.put({"lanes": [DATA], "trays": [{"id": str(self.lone.pk)}]}, status=400)

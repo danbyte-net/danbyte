@@ -95,6 +95,9 @@ class DhcpScopeWriteSerializer(TenantScopedModelSerializer):
         model = DhcpScope
         fields = ["id", "connection", "name", "description",
                   "start_range", "end_range", "subnet", "prefix", "vrf"]
+        # A scope read from a server may lack them, one made here may not.
+        extra_kwargs = {name: {"required": True, "allow_null": False}
+                        for name in ("start_range", "end_range")}
 
     def validate(self, attrs):
         import ipaddress

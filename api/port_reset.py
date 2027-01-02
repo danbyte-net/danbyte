@@ -22,6 +22,7 @@ CLEARED = {
     "mode": "", "vlan_id": None, "vrf_id": None,
     "lag_id": None, "bridge_id": None,
     "lag_protocol": "", "lacp_mode": "", "lacp_rate": "", "lag_min_links": None,
+    "lag_mode": "", "lag_hash_policy": "", "lag_miimon": None, "evpn_mh_uplink": False,
     "macsec_enabled": False, "macsec_cipher": "", "macsec_keychain_id": None,
     "macsec_replay_window": None,
 }
@@ -33,7 +34,9 @@ LABELS = {
     "mode": "802.1Q mode", "vlan_id": "Untagged VLAN", "vrf_id": "VRF",
     "lag_id": "LAG", "bridge_id": "Bridge",
     "lag_protocol": "LAG protocol", "lacp_mode": "LACP mode", "lacp_rate": "LACP rate",
-    "lag_min_links": "Minimum links",
+    "lag_min_links": "Minimum links", "lag_mode": "Bond mode",
+    "lag_hash_policy": "Hash policy", "lag_miimon": "MII monitor interval",
+    "evpn_mh_uplink": "EVPN multihoming uplink",
     "macsec_enabled": "MACsec", "macsec_cipher": "MACsec cipher",
     "macsec_keychain_id": "MACsec keychain",
     "macsec_replay_window": "MACsec replay window",

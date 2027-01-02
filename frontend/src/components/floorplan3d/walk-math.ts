@@ -129,6 +129,22 @@ export function freeSpot(p: Spot, from: Spot, solids: readonly Solid[]): Spot {
   return p
 }
 
+/**
+ * Where walking starts from the middle of the view, and the spot it faces.
+ * Seen from outside, the middle of a room with walls all round is the outside
+ * of the nearest one. Then it starts on that wall's other side, where `home`
+ * is. Null: what is in the middle of the view is no wall.
+ */
+export function insideSpot(
+  p: Spot,
+  home: Spot,
+  solids: readonly Solid[],
+  walls: readonly Solid[]
+): { at: Spot; facing: Spot } | null {
+  if (standsIn(p, EYE_STANDING, walls).length === 0) return null
+  return { at: freeSpot(p, home, solids), facing: home }
+}
+
 /** Whether one can come up here from `eye` to `to` without hitting
  * something overhead. */
 export function canRise(

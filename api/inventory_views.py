@@ -36,6 +36,9 @@ from .config_context import ContextSet, render_config_context
 from .natural import natural
 from .views import _get_active_tenant
 
+#: How many hosts of an inventory are read together.
+HOSTS_AT_ONCE = 1000
+
 
 def _grp(*parts) -> str:
     """A safe Ansible group name (lowercase, non-alnum → _)."""
@@ -43,30 +46,78 @@ def _grp(*parts) -> str:
     return re.sub(r"[^a-z0-9_]+", "_", raw.lower()).strip("_") or "ungrouped"
 
 
-def _ip_dict(ip) -> dict:
-    """An interface-assigned IP: the bare address plus its CIDR (host address +
-    its own mask length, else the prefix's), so a play can render either form."""
-    return {"address": ip.ip_address, "cidr": ip.cidr}
+def _interfaces(model, hosts) -> dict:
+    """``{host id: [its interfaces as a playbook reads them, in order]}``, for
+    Interface or VMInterface. Read as plain values: a fleet has a hundred
+    thousand of them, and an object for each took most of the time (#641).
+
+    An address has its CIDR too (its own mask length, else the prefix's), so a
+    play can render either form."""
+    from django.contrib.contenttypes.models import ContentType
+
+    from core.models import TaggedItem
+
+    from .models import Interface, IPAddress
+
+    device = model is Interface
+    parent = "device_id" if device else "vm_id"
+    link = "assigned_interface" if device else "assigned_vm_interface"
+    mine = {f"{parent}__in": [h.pk for h in hosts]}
+
+    addresses: dict = {}
+    for owner, address, length, cidr in IPAddress.objects.filter(
+        **{f"{link}__{k}": v for k, v in mine.items()}
+    ).order_by("ip_address").values_list(
+            f"{link}_id", "ip_address", "mask_length", "prefix__cidr"):
+        if length is None and cidr is not None:
+            length = str(cidr).split("/")[-1]
+        addresses.setdefault(owner, []).append({
+            "address": address, "cidr": None if length is None else f"{address}/{length}"})
+
+    tags: dict = {}
+    for owner, slug in TaggedItem.objects.filter(
+        content_type=ContentType.objects.get_for_model(model),
+        object_id__in=model.objects.filter(**mine).order_by().values("pk"),
+    ).order_by("tag__name").values_list("object_id", "tag__slug"):
+        tags.setdefault(owner, []).append(slug)
+
+    people = people_now()
+    out: dict = {h.pk: [] for h in hosts}
+    fields = [parent, "pk", "name", "enabled", "mac_address", "mtu", "speed",
+              "vlan__vlan_id", "vlan__name", "custom_fields"]
+    if device:  # a VM's interface is virtual by definition
+        fields += ["type", "virtual"]
+    for host, pk, name, enabled, mac, mtu, speed, vid, vlan, custom, *more in (
+            model.objects.filter(**mine).order_by(natural("name")).values_list(*fields)):
+        out[host].append({
+            "name": name,
+            **({"type": more[0] or None} if device else {}),
+            "enabled": enabled,
+            "mac_address": mac or None,
+            "mtu": mtu,
+            "speed": speed or None,
+            **({"virtual": more[1]} if device else {}),
+            "vlan": None if vid is None else {"vid": vid, "name": vlan},
+            "ip_addresses": addresses.get(pk, []),
+            "tags": tags.get(pk, []),
+            "custom_fields": people.custom_fields(custom or {}),
+        })
+    return out
 
 
-def _iface_dict(iface) -> dict:
-    """One device interface, shaped for network playbooks."""
-    return {
-        "name": iface.name,
-        "type": iface.type or None,
-        "enabled": iface.enabled,
-        "mac_address": iface.mac_address or None,
-        "mtu": iface.mtu,
-        "speed": iface.speed or None,
-        "virtual": iface.virtual,
-        "vlan": (
-            {"vid": iface.vlan.vlan_id, "name": iface.vlan.name}
-            if iface.vlan_id else None
-        ),
-        "ip_addresses": [_ip_dict(ip) for ip in iface.ip_addresses.all()],
-        "tags": [t.slug for t in tags_of(iface)],
-        "custom_fields": people_now().custom_fields(iface.custom_fields or {}),
-    }
+def _in_groups(hosts, model):
+    """``(host, its interfaces)`` of a queryset, read a thousand hosts at a
+    time and not kept."""
+    batch = []
+    for host in hosts.iterator(chunk_size=HOSTS_AT_ONCE):
+        batch.append(host)
+        if len(batch) == HOSTS_AT_ONCE:
+            interfaces = _interfaces(model, batch)
+            yield from ((h, interfaces[h.pk]) for h in batch)
+            batch = []
+    if batch:
+        interfaces = _interfaces(model, batch)
+        yield from ((h, interfaces[h.pk]) for h in batch)
 
 
 def _software_prefetches() -> list:
@@ -78,23 +129,33 @@ def _software_prefetches() -> list:
 
     return [
         Prefetch(
-            "installed_software",
+            "installed_software", to_attr="read_software",
             queryset=InstalledSoftware.objects.select_related("application", "group")
             .order_by(natural("application__name"), "version"),
         ),
         Prefetch(
-            "application_group_assignments",
+            "application_group_assignments", to_attr="read_application_groups",
             queryset=ApplicationGroupAssignment.objects.select_related("group")
             .order_by("group__slug"),
         ),
     ]
 
 
+def _with_software(host):
+    """``host`` with the lists of :func:`_software_prefetches`."""
+    from django.db.models import prefetch_related_objects
+
+    if "read_software" not in host.__dict__:
+        prefetch_related_objects([host], *_software_prefetches())
+    return host
+
+
 def _software_vars(host) -> dict:
     """``application_groups`` (slugs) and ``applications`` - what a runner
     reads to set the host up."""
+    _with_software(host)
     return {
-        "application_groups": [a.group.slug for a in host.application_group_assignments.all()],
+        "application_groups": [a.group.slug for a in host.read_application_groups],
         "applications": [
             {
                 "name": i.application.name,
@@ -102,47 +163,38 @@ def _software_vars(host) -> dict:
                 "version": i.version or None,
                 "group": i.group.slug if i.group_id else None,
             }
-            for i in host.installed_software.all()
+            for i in host.read_software
         ],
     }
 
 
 def _software_groups(host) -> list[str]:
-    return [_grp("app_group", a.group.slug) for a in host.application_group_assignments.all()]
+    return [_grp("app_group", a.group.slug)
+            for a in _with_software(host).read_application_groups]
 
 
 def with_inventory_relations(qs):
-    """Apply the select_related + Prefetch chain that ``device_hostvars`` /
-    ``device_groups`` need, so building them is N+1-free - for the whole fleet
-    *and* a single-device fetch."""
-    from django.db.models import Prefetch
-
-    from .models import Interface, IPAddress
-
-    iface_qs = (
-        Interface.objects.select_related("vlan", "vrf")
-        .prefetch_related(
-            TAGS,
-            Prefetch(
-                "ip_addresses",
-                queryset=IPAddress.objects.select_related("prefix").order_by("ip_address"),
-            ),
-        )
-        .order_by(natural("name"))
-    )
-    return qs.select_related(
-        "site", "site__region", "role", "platform", "status",
-        "primary_ip", "device_type", "device_type__manufacturer",
-    ).prefetch_related(TAGS, Prefetch("interfaces", queryset=iface_qs), *_software_prefetches())
+    """What ``device_hostvars`` and ``device_groups`` read of a device besides
+    its interfaces, so that building them asks nothing more. A site, role or
+    type that many devices share is read once, not once for each."""
+    return qs.select_related("primary_ip").prefetch_related(
+        "site__region", "role", "platform", "status", "device_type__manufacturer",
+        TAGS, *_software_prefetches())
 
 
-def device_hostvars(d, *, providers: bool = True, contexts: ContextSet | None = None) -> dict:
+def device_hostvars(d, *, providers: bool = True, contexts: ContextSet | None = None,
+                    interfaces: list | None = None) -> dict:
     """The per-host vars Ansible sees for one device - the ``danbyte`` metadata
     block, interfaces, custom fields, merged config context, and ansible_host.
     ``providers`` adds every registered render-context provider's block
     (``danbyte.routing``) - on by default for a single host, opt-in
     (``?routing=1``) on the fleet export, where most plays never read it.
-    ``contexts``: the tenant's config contexts, read once for all hosts."""
+    ``contexts`` and ``interfaces``: the tenant's config contexts and this
+    device's part of :func:`_interfaces`, when many hosts were read together."""
+    if interfaces is None:
+        from .models import Interface
+
+        interfaces = _interfaces(Interface, [d])[d.pk]
     hv = {
         "danbyte": {
             "id": str(d.id),
@@ -165,7 +217,7 @@ def device_hostvars(d, *, providers: bool = True, contexts: ContextSet | None = 
             "custom_fields": people_now().custom_fields(d.custom_fields or {}),
             # The device's interfaces (name/type/mtu/mac/vlan/assigned IPs),
             # so network plays can iterate ``danbyte.interfaces``.
-            "interfaces": [_iface_dict(i) for i in d.interfaces.all()],
+            "interfaces": interfaces,
             **_software_vars(d),
         },
         "config_context": render_config_context(d, contexts)["rendered"],
@@ -203,52 +255,21 @@ def device_groups(d) -> list[str]:
     return groups
 
 
-def _vm_iface_dict(iface) -> dict:
-    """One VM interface. VMInterface has no type/speed/virtual (it's virtual by
-    definition), so this is the Interface shape minus those."""
-    return {
-        "name": iface.name,
-        "enabled": iface.enabled,
-        "mac_address": iface.mac_address or None,
-        "mtu": iface.mtu,
-        "speed": iface.speed or None,
-        "vlan": (
-            {"vid": iface.vlan.vlan_id, "name": iface.vlan.name}
-            if iface.vlan_id else None
-        ),
-        "ip_addresses": [_ip_dict(ip) for ip in iface.ip_addresses.all()],
-        "tags": [t.slug for t in tags_of(iface)],
-        "custom_fields": people_now().custom_fields(iface.custom_fields or {}),
-    }
-
-
 def with_vm_inventory_relations(qs):
-    """The select_related + Prefetch chain ``vm_hostvars``/``vm_groups`` need,
-    so building the VM half of the inventory is N+1-free."""
-    from django.db.models import Prefetch
-
-    from .models import IPAddress, VMInterface
-
-    iface_qs = (
-        VMInterface.objects.select_related("vlan")
-        .prefetch_related(
-            TAGS,
-            Prefetch(
-                "ip_addresses",
-                queryset=IPAddress.objects.select_related("prefix").order_by("ip_address"),
-            ),
-        )
-        .order_by(natural("name"))
-    )
-    return qs.select_related(
-        "site", "site__region", "role", "platform", "status",
-        "cluster", "cluster__group", "primary_ip", "device",
-    ).prefetch_related(TAGS, Prefetch("interfaces", queryset=iface_qs), *_software_prefetches())
+    """:func:`with_inventory_relations` for what the VM functions read."""
+    return qs.select_related("primary_ip").prefetch_related(
+        "site__region", "role", "platform", "status", "cluster__group", "device",
+        TAGS, *_software_prefetches())
 
 
-def vm_hostvars(vm, *, contexts: ContextSet | None = None) -> dict:
+def vm_hostvars(vm, *, contexts: ContextSet | None = None,
+                interfaces: list | None = None) -> dict:
     """Per-host vars for one VM - the ``danbyte`` block (with cluster + resource
     facts), interfaces, custom fields, merged config context, and ansible_host."""
+    if interfaces is None:
+        from .models import VMInterface
+
+        interfaces = _interfaces(VMInterface, [vm])[vm.pk]
     hv = {
         "danbyte": {
             "id": str(vm.id),
@@ -270,7 +291,7 @@ def vm_hostvars(vm, *, contexts: ContextSet | None = None) -> dict:
             "disk_gb": vm.disk_gb,
             "tags": [t.slug for t in tags_of(vm)],
             "custom_fields": people_now().custom_fields(vm.custom_fields or {}),
-            "interfaces": [_vm_iface_dict(i) for i in vm.interfaces.all()],
+            "interfaces": interfaces,
             **_software_vars(vm),
         },
         "config_context": render_config_context(vm, contexts)["rendered"],
@@ -370,7 +391,7 @@ def ansible_inventory(request):
     if tenant is None:
         return Response(empty)
 
-    from .models import Device
+    from .models import Device, Interface
 
     qs = with_inventory_relations(
         Device.objects.filter(tenant=tenant)
@@ -399,14 +420,15 @@ def ansible_inventory(request):
     kind = (p.get("kind") or "").lower()
     providers = p.get("routing") in ("1", "true", "yes")
     if kind != "vm":
-        for d in qs:
+        for d, interfaces in _in_groups(qs, Interface):
             host = d.name
-            hostvars[host] = device_hostvars(d, providers=providers, contexts=contexts)
+            hostvars[host] = device_hostvars(
+                d, providers=providers, contexts=contexts, interfaces=interfaces)
             for g in device_groups(d):
                 add(g, host)
 
     if kind != "device":
-        from .models import VirtualMachine
+        from .models import VirtualMachine, VMInterface
 
         vqs = with_vm_inventory_relations(
             VirtualMachine.objects.filter(tenant=tenant)
@@ -423,14 +445,14 @@ def ansible_inventory(request):
         if p.get("platform"):
             vqs = vqs.filter(platform__slug=p["platform"])
 
-        for vm in vqs:
+        for vm, interfaces in _in_groups(vqs, VMInterface):
             host = vm.name
             # A device with the same name already claimed this host - Ansible
             # keys hostvars by name, so the device wins and the VM is skipped
             # rather than silently clobbering the device's vars.
             if host in hostvars:
                 continue
-            hostvars[host] = vm_hostvars(vm, contexts=contexts)
+            hostvars[host] = vm_hostvars(vm, contexts=contexts, interfaces=interfaces)
             for g in vm_groups(vm):
                 add(g, host)
 
