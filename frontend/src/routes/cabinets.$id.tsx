@@ -32,6 +32,7 @@ import { EditButton, DeleteButton } from "@/components/action-ribbon"
 import { DetailHero, DetailShell, DetailTab } from "@/components/detail-shell"
 import { ChangeLogPanel } from "@/components/audit/change-log-panel"
 import { JournalPanel } from "@/components/audit/journal-panel"
+import { useUrlText } from "@/lib/use-url-state"
 import { lazyChunk } from "@/lib/lazy-chunk"
 
 export const Route = createFileRoute("/cabinets/$id")({
@@ -143,6 +144,8 @@ function Body({ cabinet: c }: { cabinet: Cabinet }) {
  * its mounting plate with its rails and the devices on them. Only name,
  * status, facility ID and tags stay up top. */
 function CabinetOverview({ cabinet: c }: { cabinet: Cabinet }) {
+  // `?plate=ducts` opens the plate editor: the way from the cable managers.
+  const [plate, setPlate] = useUrlText("plate", "", { replace: true })
   const { canDo, humanIds } = useMe()
   const devices = useCabinetDevices(c.id).data?.results
   // The plate in 2D or in 3D, in the URL as the floor plans keep theirs.
@@ -247,6 +250,8 @@ function CabinetOverview({ cabinet: c }: { cabinet: Cabinet }) {
           canEdit={canDo("cabinet", "change")}
           devices={devices}
           cabinet={c}
+          openOn={plate === "ducts" || plate === "holes" ? plate : undefined}
+          onEditorClosed={() => plate && setPlate("")}
           actions={<CabinetRailActions cabinet={c} devices={devices ?? []} />}
           lead={vizSwitch}
           scene={

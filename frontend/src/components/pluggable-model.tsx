@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import type { AccessoryType, PortParts } from "@/lib/api"
+import { isRackPart } from "@/components/rack-part"
 import { endColours, isApc } from "@/lib/fibre-colours"
 import type { RecolourChannel } from "@/lib/fibre-colours"
 import {
@@ -94,23 +95,25 @@ export function PluggableModelCard({ part }: { part: AccessoryType }) {
                   With cord
                 </BarToggle>
               )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <BarMenuTrigger>Cable: {label}</BarMenuTrigger>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuRadioGroup
-                    value={preview}
-                    onValueChange={setPreview}
-                  >
-                    {CABLE_PREVIEWS.map((p) => (
-                      <DropdownMenuRadioItem key={p.value} value={p.value}>
-                        {p.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {!isRackPart(part.kind) && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <BarMenuTrigger>Cable: {label}</BarMenuTrigger>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuRadioGroup
+                      value={preview}
+                      onValueChange={setPreview}
+                    >
+                      {CABLE_PREVIEWS.map((p) => (
+                        <DropdownMenuRadioItem key={p.value} value={p.value}>
+                          {p.label}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </>
           }
         />

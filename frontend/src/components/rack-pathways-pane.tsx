@@ -53,6 +53,7 @@ import { buildRackPathwayColumns } from "@/components/columns/rack-pathway-colum
 import { EmptyState } from "@/components/empty-state"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
+import { RackPartPreview, rackPartOption } from "@/components/rack-part"
 import { RackPlacement } from "@/components/rack-placement"
 import { cn } from "@/lib/utils"
 
@@ -86,6 +87,9 @@ const pathwaysQuery = (o: Owner) => ({
   queryFn: () =>
     api<ResolvedPathways>(`${ENDPOINT}resolved/?${ownerParams(o)}`),
 })
+
+/** A level's pathways, merged. */
+export const usePathways = (o: Owner) => useQuery(pathwaysQuery(o))
 
 /** How many pathways the tab lists, hidden ones too. */
 export function usePathwayCount(o: Owner) {
@@ -291,6 +295,8 @@ export function RackPathwaysPane(owner: Owner) {
 
 const KINDS: RackPathwayKind[] = ["vertical", "horizontal", "entry", "channel"]
 
+const MANAGER_KINDS: RackPathwayKind[] = ["horizontal", "vertical"]
+
 const WAY_OUTS = Object.keys(WAY_OUT_LABEL) as RackPathwayWayOut[]
 const LIDS = Object.keys(LID_LABEL) as RackPathwayLid[]
 
@@ -393,6 +399,7 @@ export function PathwayEditor({
   preset,
   defaultFill,
   compact = false,
+  managersOnly = false,
   onCancel,
   onSaved,
 }: {
@@ -402,6 +409,8 @@ export function PathwayEditor({
   preset?: Partial<PathwayForm>
   defaultFill: number
   compact?: boolean
+  /** Adds a cable manager: no entries and no 0U channels to pick. */
+  managersOnly?: boolean
   onCancel: () => void
   onSaved: (row: RackPathwayRow) => void
 }) {
@@ -455,7 +464,7 @@ export function PathwayEditor({
   })
   const managerOptions = (managers.data?.results ?? [])
     .filter((a) => (kind === "vertical" ? !a.u_height : !!a.u_height))
-    .map((a) => ({ value: a.id, label: a.name }))
+    .map(rackPartOption)
   const devices = useQuery({
     queryKey: ["devices", { rack: owner.rackId, picker: "pathway" }],
     queryFn: () => apiAll<Device>(`/api/devices/?rack=${owner.rackId}`),
@@ -529,7 +538,13 @@ export function PathwayEditor({
         : send(null, { ...ownerBody(owner), ...body })
     },
     onSuccess: (row) => {
-      toast.success(pathway ? "Pathway saved" : "Pathway added")
+      toast.success(
+        pathway
+          ? "Pathway saved"
+          : managersOnly
+            ? "Cable manager added"
+            : "Pathway added"
+      )
       onSaved(row)
     },
     onError: (err) => {
@@ -568,7 +583,10 @@ export function PathwayEditor({
           onChange={(v) =>
             v && setForm((f) => ({ ...f, kind: v, subkind: "", way_out: "" }))
           }
-          options={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+          options={(managersOnly ? MANAGER_KINDS : KINDS).map((k) => ({
+            value: k,
+            label: KIND_LABEL[k],
+          }))}
           error={fieldErrors.kind}
         />
         <FormText
@@ -767,6 +785,7 @@ export function PathwayEditor({
           error={fieldErrors.accessory_type_id}
         />
       )}
+      {!compact && model?.model_url && <RackPartPreview part={model} />}
       {kind === "horizontal" && owner.rackId && (
         <FormCombobox
           label="Device"
@@ -795,7 +814,13 @@ export function PathwayEditor({
       <FormFooter
         onCancel={onCancel}
         submitting={mutation.isPending}
-        submitLabel={pathway ? "Save changes" : "Add pathway"}
+        submitLabel={
+          pathway
+            ? "Save changes"
+            : managersOnly
+              ? "Add cable manager"
+              : "Add pathway"
+        }
         // In a panel the buttons stay in sight while its body scrolls.
         className={
           compact

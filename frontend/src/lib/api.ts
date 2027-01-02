@@ -5845,6 +5845,8 @@ export interface AccessoryType {
     has_lid?: boolean
   } | null
   model_url: string | null
+  /** A rack part's front, as the rack elevation draws it. */
+  front_image?: string | null
   pack_import: {
     pack: { name: string; version: string }
     file?: string
@@ -5867,6 +5869,27 @@ export interface AccessoryType {
   model_notes?: string[]
   created_at: string
   updated_at: string
+}
+
+/** A cable manager in a rack, or in every rack of a type
+ * (`/api/cable-managers/`). */
+export interface CableManagerRow {
+  id: string
+  /** Its key among its rack's pathways. */
+  key: string
+  name: string
+  rack: { id: string; name: string } | null
+  rack_type: { id: string; name: string } | null
+  site: { id: string; name: string } | null
+  kind: "horizontal" | "vertical"
+  subkind: RackPathwaySubkind | ""
+  side: string
+  face: string
+  u_from: number | null
+  u_to: number | null
+  accessory_type: { id: string; name: string } | null
+  cables: number | null
+  full_pct: number | null
 }
 
 /** One place a part shows (`/api/accessory-types/<id>/usage/`). */

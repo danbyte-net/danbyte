@@ -8,6 +8,7 @@ import type {
   AccessoryHandField,
   AccessoryType,
   AccessoryUsageRow,
+  CableManagerRow,
 } from "@/lib/api"
 import { apiAll } from "@/lib/api-all"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -33,8 +34,10 @@ import { JournalPanel } from "@/components/audit/journal-panel"
 import { Loading } from "@/components/loading"
 import { QueryError } from "@/components/query-error"
 import { EmptyState } from "@/components/empty-state"
+import { isRackPart } from "@/components/rack-part"
 import { PluggableModelCard } from "@/components/pluggable-model"
 import { packLabel } from "@/components/columns/pluggable-columns"
+import { buildCableManagerColumns } from "@/components/columns/cable-manager-columns"
 import { buildPluggableUsageColumns } from "@/components/columns/pluggable-usage-columns"
 import { PluggableDeleteDialog } from "@/routes/pluggables.index"
 
@@ -105,9 +108,36 @@ function Body({ part: p }: { part: AccessoryType }) {
     onError: (err) => apiErrorToast(err),
   })
 
-  const partRows: KvRow[] = [
+  const rackPart = isRackPart(p.kind)
+  const inUse: KvRow = {
+    label: "In use",
+    value: <span className="num">{p.in_use ?? 0}</span>,
+  }
+  const about: KvRow[] = [
     { label: "Kind", value: accessoryKindLabel(p.kind) },
     { label: "Vendor", value: p.vendor || dash },
+  ]
+  const rackRows: KvRow[] = [
+    ...about,
+    {
+      label: "Height",
+      value: p.u_height ? (
+        <span className="num">{p.u_height}U</span>
+      ) : (
+        "Vertical"
+      ),
+    },
+    ...(p.pathway
+      ? [
+          { label: "Inner width", value: mm(p.pathway.inner_w_mm) },
+          { label: "Inner depth", value: mm(p.pathway.inner_d_mm) },
+          { label: "Lid", value: p.pathway.has_lid ? "Yes" : "No" },
+        ]
+      : []),
+    inUse,
+  ]
+  const partRows: KvRow[] = [
+    ...about,
     { label: "Connector", value: mono(p.connector) },
     {
       label: "Fits",
@@ -136,7 +166,7 @@ function Body({ part: p }: { part: AccessoryType }) {
       value:
         p.reach_m != null ? <span className="num">{p.reach_m} m</span> : dash,
     },
-    { label: "In use", value: <span className="num">{p.in_use ?? 0}</span> },
+    inUse,
   ]
   const records = p.part_records ?? {}
   const partNumberRows: KvRow[] = p.parts.length
@@ -237,9 +267,9 @@ function Body({ part: p }: { part: AccessoryType }) {
       <DetailTab value="overview">
         <div className="grid gap-6 lg:grid-cols-2">
           <div className="grid content-start gap-6">
-            <KvCard title="Part" rows={partRows} />
+            <KvCard title="Part" rows={rackPart ? rackRows : partRows} />
             <KvCard title="Part numbers" rows={partNumberRows} />
-            {p.kind !== "transceiver" && (
+            {p.kind !== "transceiver" && !rackPart && (
               <KvCard title="Cable" rows={cableRows} />
             )}
             <KvCard title="Pack" rows={packRows} />
@@ -261,7 +291,7 @@ function Body({ part: p }: { part: AccessoryType }) {
         </div>
       </DetailTab>
       <DetailTab value="usage">
-        <UsagePane id={p.id} />
+        {rackPart ? <RackUsagePane id={p.id} /> : <UsagePane id={p.id} />}
       </DetailTab>
       <DetailTab value="journal">
         <JournalPanel objectType="api.accessorytype" objectId={p.id} />
@@ -303,6 +333,34 @@ function Body({ part: p }: { part: AccessoryType }) {
         onDeleted={goBack}
       />
     </DetailShell>
+  )
+}
+
+/** The racks a rack part is in. */
+function RackUsagePane({ id }: { id: string }) {
+  const q = useQuery({
+    queryKey: ["cable-managers", "of", id],
+    queryFn: () =>
+      apiAll<CableManagerRow>(`/api/cable-managers/?accessory_type=${id}`),
+  })
+  const rows = q.data?.results ?? []
+  const columns = useMemo(
+    () =>
+      buildCableManagerColumns().filter(
+        (c) => c.id !== "accessory_type" && c.id !== "kind"
+      ),
+    []
+  )
+  if (q.isLoading) return <Loading />
+  if (q.isError) return <QueryError error={q.error} />
+  if (rows.length === 0) return <EmptyState title="Not in any rack." />
+  return (
+    <DataTable
+      data={rows}
+      columns={columns}
+      tableId="rack-part-usage"
+      flexColumn="name"
+    />
   )
 }
 

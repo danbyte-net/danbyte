@@ -182,6 +182,7 @@ import { Route as CabinetTypesNewRouteImport } from './routes/cabinet-types.new'
 import { Route as CabinetsIndexRouteImport } from './routes/cabinets.index'
 import { Route as CabinetsIdRouteImport } from './routes/cabinets.$id'
 import { Route as CabinetsNewRouteImport } from './routes/cabinets.new'
+import { Route as CableManagersIndexRouteImport } from './routes/cable-managers.index'
 import { Route as CableTraysIndexRouteImport } from './routes/cable-trays.index'
 import { Route as CableTraysIdRouteImport } from './routes/cable-trays.$id'
 import { Route as CableTypesIndexRouteImport } from './routes/cable-types.index'
@@ -1588,6 +1589,11 @@ const CabinetsIdRoute = CabinetsIdRouteImport.update({
 const CabinetsNewRoute = CabinetsNewRouteImport.update({
   id: '/cabinets/new',
   path: '/cabinets/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CableManagersIndexRoute = CableManagersIndexRouteImport.update({
+  id: '/cable-managers/',
+  path: '/cable-managers/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CableTraysIndexRoute = CableTraysIndexRouteImport.update({
@@ -4749,6 +4755,7 @@ export interface FileRoutesByFullPath {
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
+  '/cable-managers/': typeof CableManagersIndexRoute
   '/cable-trays/': typeof CableTraysIndexRoute
   '/cable-types/': typeof CableTypesIndexRoute
   '/cables/': typeof CablesIndexRoute
@@ -5377,6 +5384,7 @@ export interface FileRoutesByTo {
   '/cabinet-roles': typeof CabinetRolesIndexRoute
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
+  '/cable-managers': typeof CableManagersIndexRoute
   '/cable-trays': typeof CableTraysIndexRoute
   '/cable-types': typeof CableTypesIndexRoute
   '/cables': typeof CablesIndexRoute
@@ -6094,6 +6102,7 @@ export interface FileRoutesById {
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
+  '/cable-managers/': typeof CableManagersIndexRoute
   '/cable-trays/': typeof CableTraysIndexRoute
   '/cable-types/': typeof CableTypesIndexRoute
   '/cables/': typeof CablesIndexRoute
@@ -6812,6 +6821,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
+    | '/cable-managers/'
     | '/cable-trays/'
     | '/cable-types/'
     | '/cables/'
@@ -7440,6 +7450,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles'
     | '/cabinet-types'
     | '/cabinets'
+    | '/cable-managers'
     | '/cable-trays'
     | '/cable-types'
     | '/cables'
@@ -8156,6 +8167,7 @@ export interface FileRouteTypes {
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
+    | '/cable-managers/'
     | '/cable-trays/'
     | '/cable-types/'
     | '/cables/'
@@ -8654,6 +8666,7 @@ export interface RootRouteChildren {
   CabinetRolesIndexRoute: typeof CabinetRolesIndexRoute
   CabinetTypesIndexRoute: typeof CabinetTypesIndexRoute
   CabinetsIndexRoute: typeof CabinetsIndexRoute
+  CableManagersIndexRoute: typeof CableManagersIndexRoute
   CableTraysIndexRoute: typeof CableTraysIndexRoute
   CableTypesIndexRoute: typeof CableTypesIndexRoute
   CatalystIndexRoute: typeof CatalystIndexRoute
@@ -9970,6 +9983,13 @@ declare module '@tanstack/react-router' {
       path: '/cabinets/new'
       fullPath: '/cabinets/new'
       preLoaderRoute: typeof CabinetsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cable-managers/': {
+      id: '/cable-managers/'
+      path: '/cable-managers'
+      fullPath: '/cable-managers/'
+      preLoaderRoute: typeof CableManagersIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cable-trays/': {
@@ -15614,6 +15634,7 @@ const rootRouteChildren: RootRouteChildren = {
   CabinetRolesIndexRoute: CabinetRolesIndexRoute,
   CabinetTypesIndexRoute: CabinetTypesIndexRoute,
   CabinetsIndexRoute: CabinetsIndexRoute,
+  CableManagersIndexRoute: CableManagersIndexRoute,
   CableTraysIndexRoute: CableTraysIndexRoute,
   CableTypesIndexRoute: CableTypesIndexRoute,
   CatalystIndexRoute: CatalystIndexRoute,

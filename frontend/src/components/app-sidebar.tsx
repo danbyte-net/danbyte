@@ -6,6 +6,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router"
 import {
+  AlignVerticalSpaceAround,
   Activity,
   ArrowDown,
   ArrowUp,
@@ -909,6 +910,12 @@ export const sections: NavSection[] = [
             url: "/tray-types",
             icon: ArrowDownUp,
             objectType: "traytype",
+          },
+          {
+            title: "Cable managers",
+            url: "/cable-managers",
+            icon: AlignVerticalSpaceAround,
+            objectType: "rackpathway",
           },
         ],
       },

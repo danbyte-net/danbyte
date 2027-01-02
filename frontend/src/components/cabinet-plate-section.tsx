@@ -31,7 +31,7 @@ import { FaceplateLegend } from "@/components/device-faceplate"
 import type { PortTrace } from "@/components/device-faceplate"
 import { InterfaceTraceDialog } from "@/components/interface-trace-dialog"
 import { PlateEditor } from "@/components/plate-editor"
-import type { PlateParts } from "@/components/plate-editor"
+import type { PartKind, PlateParts } from "@/components/plate-editor"
 import { DrawingDisplayMenu } from "@/components/drawing-display-menu"
 import { BarIconButton } from "@/components/map-toolbar"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -70,6 +70,8 @@ export function CabinetPlateSection({
   actions,
   lead,
   scene,
+  openOn,
+  onEditorClosed,
 }: {
   sizes: CabinetSizes
   /** What is fixed in it. */
@@ -91,9 +93,12 @@ export function CabinetPlateSection({
   lead?: ReactNode
   /** Drawn instead of the plate, toolbar and all. */
   scene?: ReactNode
+  /** Opens the editor by itself, on this tab. */
+  openOn?: PartKind
+  onEditorClosed?: () => void
 }) {
   const { rails, ducts, holes } = parts
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(!!openOn && canEdit)
   const { canDo } = useMe()
   const arrangement = useArrangement(cabinet, devices)
   const arranging = arrangement.on && !!cabinet
@@ -371,7 +376,11 @@ export function CabinetPlateSection({
       {canEdit && (
         <PlateEditor
           open={editing}
-          onOpenChange={setEditing}
+          onOpenChange={(o) => {
+            setEditing(o)
+            if (!o) onEditorClosed?.()
+          }}
+          startOn={openOn}
           endpoint={endpoint}
           template={template}
           title={editTitle}

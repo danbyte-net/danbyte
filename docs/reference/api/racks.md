@@ -61,6 +61,7 @@ value that isn't right is left out and reported. The outer height and the rack's
 |---|---|
 | `GET /api/rack-pathways/resolved/?rack=<id>` | All pathways of a rack, with those from its kit, frame and type. Or `?rack_type=<id>` |
 | `/api/rack-pathways/` | The stored rows: `rack_id` or `rack_type_id`, and `key` for one that changes an inherited pathway |
+| `GET /api/cable-managers/` | The cable managers of all racks. Filters: `rack`, `accessory_type`, `search`, `f_kind`, `f_site`. To add or change one, use `/api/rack-pathways/` |
 | `GET` or `PUT /api/rack-pathways/<id>/cables/` | The cables in a horizontal cable manager: openings, ways out and bundles |
 | `POST /api/rack-pathways/pin/` | `{"rack_id", "key"}`. Answers the rack's row for that pathway, and makes it when there is none |
 
