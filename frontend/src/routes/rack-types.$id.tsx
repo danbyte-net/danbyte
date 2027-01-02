@@ -503,6 +503,10 @@ function AccessoryDialog({
               hint="optional - above the base"
               type="number"
               min={-200}
+              placeholder={String(
+                deviceTypes.data?.results.find((t) => t.id === deviceTypeId)
+                  ?.rack_mount?.side_offset_mm ?? 0
+              )}
               value={offset}
               onChange={setOffset}
               error={fieldErrors.mount_offset_mm}

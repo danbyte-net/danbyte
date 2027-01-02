@@ -1740,7 +1740,9 @@ export function DeviceForm({
                             label="Offset from base (mm)"
                             value={mountOffset}
                             onChange={setMountOffset}
-                            placeholder="0"
+                            placeholder={String(
+                              selectedType?.rack_mount?.side_offset_mm ?? 0
+                            )}
                             error={fieldErrors.mount_offset_mm}
                           />
                           <FormText

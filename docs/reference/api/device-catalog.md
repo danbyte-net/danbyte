@@ -22,7 +22,7 @@ The endpoints behind the [device catalog](../../dcim/device-catalog.md). Every f
 | `GET /api/device-types/<id>/library-export/` | The bundle. `?include_photos=1` puts the photos in it |
 | `POST /api/device-types/import-bundle/` | `?dry_run=1` only checks, `?replace=1` changes a type that exists |
 
-- `rack_mount` is `{"ears", "positions": {"front", "mid", "rear", "reversed"}, "default", "rails", "ear_mm"}`, in millimetres, each at most 2,000 either way. `rails` is
+- `rack_mount` is `{"ears", "positions": {"front", "mid", "rear", "reversed"}, "default", "rails", "ear_mm", "side_offset_mm"}`, in millimetres, each at most 2,000 either way. `side_offset_mm` (-200 to 2,000) is for a 0U strip: where its bottom hangs above the base, for devices whose own `mount_offset_mm` is null. `rails` is
   `none`, `fixed` or `sliding`. A device has `ear_position`.
 - `camera` is `{"lenses": [{"name", "fov_h", "fov_v", "fov_h_tele", "fov_v_tele"}]}` or null, in degrees from 0.1 to 360. The two `_tele` go together. A key that isn't one of these is refused.
 - `ups` is in [UPS and batteries](#ups).
@@ -128,6 +128,7 @@ rack_mount:
   default: front
   rails: none
   ear_mm: 2
+  side_offset_mm: 16   # 0U strips only
 width_mm: 310.6        # the box, not the ears
 height_mm: 28.9
 depth_mm: 205.7

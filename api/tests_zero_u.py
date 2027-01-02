@@ -191,6 +191,26 @@ class ZeroUMountTests(APITestCase):
         self.assertEqual(dev["mount_offset_mm"], 100)
         self.assertEqual(dev["mount_span_u"], 38)
 
+    def test_a_strip_without_an_offset_hangs_where_its_type_says(self):
+        from .rack_mount import side_offset_mm
+
+        url = f"/api/device-types/{self.dt_pdu.id}/"
+        r = self.client.patch(url, {"rack_mount": {"side_offset_mm": 16}}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["rack_mount"]["side_offset_mm"], 16)
+        pdu = Device.objects.create(
+            tenant=self.tenant, site=self.site, name="pdu", rack=self.rack,
+            device_type=DeviceType.objects.get(pk=self.dt_pdu.pk), mount="side_right")
+        self.assertEqual(side_offset_mm(pdu), 16)
+        # The device's own counts first, 0 too, and the API still says "none".
+        self.assertIsNone(
+            self.client.get(f"/api/devices/{pdu.id}/").json()["mount_offset_mm"])
+        pdu.mount_offset_mm = 0
+        self.assertEqual(side_offset_mm(pdu), 0)
+        for bad in (-201, 2001, "high", True):
+            r = self.client.patch(url, {"rack_mount": {"side_offset_mm": bad}}, format="json")
+            self.assertEqual(r.status_code, 400, bad)
+
 
 class StripPortTests(APITestCase):
     """Where a hung strip's model has its outlets (api.scene_geo.strip_ports)."""

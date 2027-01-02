@@ -434,6 +434,7 @@ export function DeviceTypeForm({
           <RackMountFields
             value={rackMount}
             onChange={setRackMount}
+            zeroU={uHeight.trim() === "" || Number(uHeight) === 0}
             error={fieldErrors.rack_mount}
           />
 

@@ -15,6 +15,7 @@ import {
   rackMountOf,
   rackMountPayload,
   rackMountSummary,
+  sideOffsetText,
   shelfFaceFraction,
 } from "./rack-mount"
 import type { RackMountBlock } from "./rack-mount"
@@ -119,6 +120,10 @@ describe("the form", () => {
   it("saves nothing for the default and a block otherwise", () => {
     expect(rackMountPayload(rackMountDraft(null))).toBeNull()
     expect(rackMountPayload(rackMountDraft(BLOCK))).toEqual(BLOCK)
+    const strip = { ...BLOCK, side_offset_mm: -4 }
+    expect(rackMountPayload(rackMountDraft(strip))).toEqual(strip)
+    expect(sideOffsetText(strip)).toBe("4 mm below the base")
+    expect(sideOffsetText(BLOCK)).toBeNull()
     const earless = rackMountPayload({
       ...rackMountDraft(BLOCK),
       ears: false,

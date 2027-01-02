@@ -88,7 +88,7 @@ A vertical PDU hangs on the side of the rack and uses no unit.
 2. On the device, set **Side mount (0U)** to the left or right rail.
 3. Set **Channel** to the side it is reached from, front or rear. Empty shows it on both.
 
-**Offset from base (mm)** and **Span (U)** say where it starts and how long it is. The base is the lower edge of the lowest unit; use a negative offset, down to -200, for a strip that starts below it. Without them, it is drawn over about three quarters of the rack. **0U channel** puts it in one of the
+**Offset from base (mm)** and **Span (U)** say where it starts and how long it is. The base is the lower edge of the lowest unit; use a negative offset, down to -200, for a strip that starts below it. Without an offset, it starts where its device type says under **Rack mounting**, or at the base. Without a span, it is drawn over about three quarters of the rack. **0U channel** puts it in one of the
 rack's [channels](racks/cables.md#pathways).
 
 The room beside the rails is what the **Outer width** has more than the rails. The rack's form shows how much that is.

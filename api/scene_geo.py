@@ -131,7 +131,7 @@ def device_geo(d, img, feed_types) -> dict:
     """One racked device: placement, footprint, look and power names.
     ``img`` is ``image_url(request)``; ``feed_types`` is
     ``power_feed_types(...)``."""
-    from .rack_mount import mount_of
+    from .rack_mount import mount_of, side_offset_mm
 
     dt = d.device_type
     return {
@@ -146,7 +146,7 @@ def device_geo(d, img, feed_types) -> dict:
         # Zero-U side mounting - position is None for these; the 3D
         # room draws them as vertical strips on the named rail.
         "mount": d.mount or "",
-        "mount_offset_mm": d.mount_offset_mm,
+        "mount_offset_mm": side_offset_mm(d),
         "mount_span_u": d.mount_span_u,
         "u_height": dt.u_height if dt else 1,
         "rack_width": (dt.rack_width if dt else "full") or "full",

@@ -7,14 +7,17 @@ Rack mounting, the export spec §3 and §8 "Rack mounting").
      "positions": {"front": 0, "mid": 220, "rear": 430},
      "default": "front",
      "rails": "none",
-     "ear_mm": 2}
+     "ear_mm": 2,
+     "side_offset_mm": 16}
 
 Each position is where the faceplate sits in front of the ear plane, in mm,
 positive toward the rack front (a recessed front fitting is negative).
 ``reversed`` (spec v1.15) is the box turned round in its U, its rear panel
 toward the rack front: its offset is the rear face's distance in front of
 the ear plane. ``ear_mm``, optional, is the ear plate's thickness (0.5-10;
-left out, the room takes 2). A type without ears has no positions. Null means not recorded: ears in the
+left out, the room takes 2). ``side_offset_mm``, optional, is for a 0U strip:
+where its bottom hangs above the lower edge of the lowest unit when the
+device gives no ``mount_offset_mm`` of its own. A type without ears has no positions. Null means not recorded: ears in the
 front position, flush with the faceplate - how every type was drawn before.
 
 ``Device.ear_position`` picks one of the type's positions; blank takes the
@@ -31,6 +34,10 @@ RAILS = ("none", "fixed", "sliding")
 OFFSET_MAX_MM = 2000
 #: An ear plate's thickness the block may give (mm), and the room's default.
 EAR_MM_MIN, EAR_MM_MAX, EAR_MM_DEFAULT = 0.5, 10, 2
+#: Where a 0U strip's bottom may hang by its type (mm); the lower end is a
+#: device's own (api.models.MOUNT_OFFSET_MIN_MM).
+SIDE_OFFSET_MIN_MM, SIDE_OFFSET_MAX_MM = -200, 2000
+KEYS = {"ears", "positions", "default", "rails", "ear_mm", "side_offset_mm"}
 
 
 def normalise(raw) -> dict | None:
@@ -39,9 +46,10 @@ def normalise(raw) -> dict | None:
     if raw in (None, "", {}):
         return None
     if not isinstance(raw, dict):
-        raise ValidationError("A mapping: ears, positions, default, rails, ear_mm.")
+        raise ValidationError(
+            "A mapping: ears, positions, default, rails, ear_mm, side_offset_mm.")
     errors: dict[str, str] = {}
-    unknown = sorted(set(map(str, raw)) - {"ears", "positions", "default", "rails", "ear_mm"})
+    unknown = sorted(set(map(str, raw)) - KEYS)
     if unknown:
         errors["rack_mount"] = f"Not a key Danbyte reads: {', '.join(unknown)}."
     ears = raw.get("ears", True)
@@ -76,6 +84,14 @@ def normalise(raw) -> dict | None:
             errors["ear_mm"] = "A type without ears has no ear plates."
         else:
             ear_mm = round(float(ear_mm), 1)
+    side = raw.get("side_offset_mm")
+    if side is not None:
+        if isinstance(side, bool) or not isinstance(side, (int, float)) or not (
+                SIDE_OFFSET_MIN_MM <= side <= SIDE_OFFSET_MAX_MM):
+            errors["side_offset_mm"] = (f"A distance of {SIDE_OFFSET_MIN_MM} to "
+                                        f"{SIDE_OFFSET_MAX_MM} mm.")
+        else:
+            side = round(side)
     if not ears and positions:
         errors["positions"] = "A type without ears has no ear positions."
     if ears and not positions:
@@ -93,6 +109,8 @@ def normalise(raw) -> dict | None:
            "default": default, "rails": rails}
     if ear_mm is not None:
         out["ear_mm"] = ear_mm
+    if side is not None:
+        out["side_offset_mm"] = side
     return out
 
 
@@ -150,6 +168,15 @@ def mount_of(dt, ear_position: str = "") -> dict:
             "shift_mm": 0 if reversed_ else int(positions[pos]) - front,
             "rails": block.get("rails") or "none", "reversed": reversed_,
             "ear_mm": block.get("ear_mm") or EAR_MM_DEFAULT}
+
+
+def side_offset_mm(device) -> int | None:
+    """Where a side-mounted strip's bottom hangs: its own offset, else its
+    type's, else None (the lower edge of the lowest unit)."""
+    if device.mount_offset_mm is not None:
+        return device.mount_offset_mm
+    block = getattr(device.device_type, "rack_mount", None) if device.device_type else None
+    return block.get("side_offset_mm") if isinstance(block, dict) else None
 
 
 def device_mount(device) -> dict:

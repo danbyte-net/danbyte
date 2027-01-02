@@ -4,6 +4,8 @@ import {
   EAR_PLATE_MM,
   EAR_POSITION_LABELS,
   EAR_POSITIONS,
+  SIDE_OFFSET_MAX,
+  SIDE_OFFSET_MIN,
 } from "@/lib/rack-mount"
 import type { EarPosition, RackMountDraft, RailKind } from "@/lib/rack-mount"
 import {
@@ -22,19 +24,38 @@ const RAILS: { value: RailKind; label: string }[] = [
 /** A device type's rack mounting (docs/dcim/device-catalog.md → Rack
  * mounting): its ears and the positions they fit at - the faceplate's
  * distance in front of the ear plane, mm (Reversed: the rear face's, the
- * box turned round) - its ear plate thickness and its rail kit. */
+ * box turned round) - its ear plate thickness and its rail kit. A 0U type
+ * has neither: how high its strip hangs instead. */
 export function RackMountFields({
   value,
   onChange,
+  zeroU = false,
   error,
 }: {
   value: RackMountDraft
   onChange: (next: RackMountDraft) => void
+  zeroU?: boolean
   error?: string
 }) {
   const set = (patch: Partial<RackMountDraft>) =>
     onChange({ ...value, ...patch })
   const offered = EAR_POSITIONS.filter((p) => value[p].trim() !== "")
+  if (zeroU)
+    return (
+      <FormSection title="Rack mounting" card>
+        <FormText
+          label="Offset from base (mm)"
+          info="Bottom of the strip above the lower edge of the lowest unit. Used for devices without their own."
+          type="number"
+          min={SIDE_OFFSET_MIN}
+          max={SIDE_OFFSET_MAX}
+          placeholder="0"
+          value={value.side_offset_mm}
+          onChange={(v) => set({ side_offset_mm: v })}
+          error={error}
+        />
+      </FormSection>
+    )
   return (
     <FormSection title="Rack mounting" card>
       <FormCheckbox

@@ -18,7 +18,14 @@ export interface RackMountBlock {
   rails: RailKind
   /** The ear plate's thickness (mm); left out, `EAR_PLATE_MM`. */
   ear_mm?: number
+  /** A 0U strip: where its bottom hangs above the lowest unit's lower edge
+   * (mm) when the device gives no offset of its own. */
+  side_offset_mm?: number
 }
+
+/** Where a strip may hang by its type (mm), the API's range. */
+export const SIDE_OFFSET_MIN = -200
+export const SIDE_OFFSET_MAX = 2000
 
 /** What the server works out for one device (`rack_mount` on a device and
  * on a scene device). */
@@ -212,6 +219,8 @@ export interface RackMountDraft {
   rails: RailKind
   /** Ear plate thickness, mm; "" for the default. */
   ear_mm: string
+  /** A 0U strip's height above the lowest unit's lower edge, mm; "" for none. */
+  side_offset_mm: string
 }
 
 export function rackMountDraft(
@@ -227,6 +236,7 @@ export function rackMountDraft(
     default: block?.default ?? "",
     rails: block?.rails ?? "none",
     ear_mm: t(block?.ear_mm),
+    side_offset_mm: t(block?.side_offset_mm),
   }
 }
 
@@ -240,11 +250,13 @@ export function rackMountPayload(d: RackMountDraft): RackMountBlock | null {
       if (v !== "") positions[p] = Number(v)
     }
   const ear = d.ears ? d.ear_mm.trim() : ""
+  const side = d.side_offset_mm.trim()
   if (
     d.ears &&
     Object.keys(positions).length === 0 &&
     d.rails === "none" &&
-    ear === ""
+    ear === "" &&
+    side === ""
   )
     return null
   return {
@@ -253,6 +265,7 @@ export function rackMountPayload(d: RackMountDraft): RackMountBlock | null {
     default: d.ears ? d.default : "",
     rails: d.rails,
     ...(ear !== "" ? { ear_mm: Number(ear) } : {}),
+    ...(side !== "" ? { side_offset_mm: Number(side) } : {}),
   }
 }
 
@@ -272,6 +285,16 @@ export function rackMountSummary(
     .join(" · ")
   const plate = block.ear_mm != null ? `${block.ear_mm} mm ears` : ""
   return [pos, plate, rails].filter(Boolean).join(", ")
+}
+
+/** Where a 0U type's strip hangs: "16 mm above the base". Null: not given. */
+export function sideOffsetText(
+  block: RackMountBlock | null | undefined
+): string | null {
+  const v = block?.side_offset_mm
+  if (v == null) return null
+  if (v === 0) return "At the base"
+  return `${Math.abs(v)} mm ${v > 0 ? "above" : "below"} the base`
 }
 
 /** The 19-inch rack face across its ears, and a rack unit (mm). */

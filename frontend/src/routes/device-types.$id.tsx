@@ -1,6 +1,6 @@
 import { AssignToSiteButton, useCatalogScope } from "@/components/local-catalog"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
-import { rackMountSummary } from "@/lib/rack-mount"
+import { rackMountSummary, sideOffsetText } from "@/lib/rack-mount"
 import { useUrlTab } from "@/lib/use-url-tab"
 import { plainDescription } from "@/lib/description-links"
 import { useQuery } from "@tanstack/react-query"
@@ -380,7 +380,10 @@ function DeviceTypeOverview({ deviceType: d }: { deviceType: DeviceType }) {
     },
     {
       label: "Rack mounting",
-      value: rackMountSummary(d.rack_mount),
+      value:
+        d.u_height > 0
+          ? rackMountSummary(d.rack_mount)
+          : (sideOffsetText(d.rack_mount) ?? dash),
     },
     ...(d.camera ? [{ label: "Lenses", value: lensSummary(d.camera) }] : []),
     ...(d.ups ? [{ label: "UPS", value: upsSummary(d.ups) }] : []),
