@@ -23,6 +23,7 @@ const SEGMENT_SLUG: Record<string, string> = {
   "rack-roles": "rackrole",
   "location-types": "locationtype",
   "area-types": "areatype",
+  "building-materials": "buildingmaterial",
   "sensitivity-labels": "sensitivitylabel",
   cabinets: "cabinet",
   stations: "station",
