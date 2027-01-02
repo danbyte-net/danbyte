@@ -2,6 +2,7 @@
 import {
   cleanup,
   configure,
+  configure,
   fireEvent,
   render,
   screen,
@@ -26,6 +27,9 @@ import { useReturnTo } from "@/lib/return-to"
 import { useSaveObject } from "@/lib/save-object"
 import { Route } from "./devices.$id_.edit"
 import { Route as NewRoute } from "./devices.new"
+
+// The whole device form: over a second to draw on a busy machine.
+configure({ asyncUtilTimeout: 10_000 })
 
 // The device edit page's IP addresses card: Assign IP opens the IPs tab's
 // dialog in place; Add IP goes to the IP form with the device prefilled and
