@@ -86,7 +86,7 @@ With **Ports** on, you can click and right-click ports as on the [device's panel
 
 ## On a floor plan {#floor-plans}
 
-Place the cabinet on a [floor plan](../features/floor-plans/equipment.md) like a rack. **Show on floor plan** on its page opens the plan there.
+Place the cabinet on a [floor plan](../features/floor-plans/equipment.md) like a rack. **Show on floor plan** on its page [opens the plan there](../features/floor-plans/equipment.md#show-on-floor-plan).
 
 ## Permissions
 

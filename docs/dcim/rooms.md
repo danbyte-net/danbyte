@@ -28,7 +28,7 @@ the room right away, and its location is filled in.
 ## The room's page {#the-room-page}
 
 It lists the devices, racks and cabinets in the room. When the room is [drawn on a floor plan](../features/floor-plans/rooms.md#rooms-and-areas), it also has the tab **Floor plan** with that part of
-the plan, and **Show on floor plan** opens the plan there.
+the plan, and **Show on floor plan** [opens the plan there](../features/floor-plans/equipment.md#show-on-floor-plan).
 { #floor-plan }
 
 **Make snapshot…** on that tab makes a [copy or a live view](../features/floor-plans/export.md#snapshots) of the room.

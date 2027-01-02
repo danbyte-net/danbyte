@@ -96,6 +96,10 @@ import { WalkOverlay, WalkRig } from "./walk-rig"
 import { setWalkLegend, useWalkLegend } from "./walk-store"
 import { areaBox, planBounds, smallestArea, wallBox } from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
+import { doorKey, setDoorOpen } from "./door-state"
+import { boxViewpoint, objectViewpoint } from "./object-viewpoint"
+import type { Viewpoint } from "./object-viewpoint"
+import type { SceneFocus } from "./scene-focus"
 import { Room } from "./room"
 import type { DrawingFloor } from "./room"
 import { RackMesh } from "./rack-mesh"
@@ -317,11 +321,7 @@ export default function FloorScene3D({
   onOpenTile?: (tileId: string | null, at?: { x: number; y: number }) => void
   /** Fly to a cable's run or a tile (Find, Show on plan); a new `n` flies
    * again. */
-  focusTarget?: {
-    kind: "cable" | "tile" | "tray"
-    id: string
-    n: number
-  } | null
+  focusTarget?: SceneFocus | null
   /** Overlay toggles - owned by the route's View popover, like the 2D prefs. */
   showUNumbers?: boolean
   showNames?: boolean
@@ -1051,50 +1051,50 @@ export default function FloorScene3D({
       invalidateRef.current?.()
       return
     }
-    const t = d.tiles.find((x) => x.id === focusTarget.id)
-    if (!t) return
-    focusTargetRef.current = focusTarget.n
-    if (t.rack) {
-      setSelection({ kind: "rack", tileId: t.id })
-      setViewSide("front")
-      const vp = rackViewpoint(
-        d.plan,
-        t,
-        rackFootprintM(t.rack).height,
-        "front"
-      )
+    // Flown to, not framed: on arrival there is no camera yet.
+    const fly = (vp: Viewpoint) => {
       flyToRef.current = {
         target: new THREE.Vector3(...vp.target),
         position: new THREE.Vector3(...vp.position),
       }
       invalidateRef.current?.()
+    }
+    if (focusTarget.kind === "area") {
+      const area = areas.find((x) => x.id === focusTarget.id)
+      const box = area ? areaBox(d.plan, area) : null
+      if (!box) return
+      focusTargetRef.current = focusTarget.n
+      fly(boxViewpoint(box.min, box.max))
       return
     }
+    const t = d.tiles.find((x) => x.id === focusTarget.id)
+    if (!t) return
+    focusTargetRef.current = focusTarget.n
     // The panel that opens beside it is about this object: marked here too.
-    if (t.cabinet) setSelection({ kind: "cabinet", tileId: t.id })
-    else if (t.device)
-      setSelection({ kind: "device", tileId: t.id, deviceId: t.device.id })
-    const hung = hungView(d, t)
-    if (hung) {
-      flyToRef.current = {
-        target: new THREE.Vector3(...hung.target),
-        position: new THREE.Vector3(...hung.position),
-      }
-      invalidateRef.current?.()
+    const deviceId = focusTarget.deviceId ?? t.device?.id
+    if (deviceId) setSelection({ kind: "device", tileId: t.id, deviceId })
+    else if (t.rack) setSelection({ kind: "rack", tileId: t.id })
+    else if (t.cabinet) setSelection({ kind: "cabinet", tileId: t.id })
+    // A device in a cabinet is behind its door.
+    if (t.cabinet && focusTarget.deviceId)
+      setOpenDoors((prev) => new Set(prev).add(t.id))
+    if (t.rack) setViewSide("front")
+    const racked = t.rack?.devices.find((x) => x.id === focusTarget.deviceId)
+    if (t.rack && racked) {
+      // Not behind the door: both leaves of a split one.
+      const side = racked.face === "rear" ? "rear" : "front"
+      for (const leaf of [0, 1])
+        setDoorOpen(doorKey(t.rack.id, side, leaf), true)
+    }
+    const vp = objectViewpoint(d, t, focusTarget.deviceId)
+    if (vp) {
+      fly(vp)
       return
     }
     const c = cellM(d.plan)
-    const h = t.cabinet
-      ? cabinetBoxM(t.cabinet).height
-      : t.device
-        ? (floorDeviceBoxM(t.device)?.h ?? 0.5)
-        : 1
     const b = poseBounds(tilePose(t))
-    navRef.current?.frame(
-      [b.minX * c, 0, b.minY * c],
-      [b.maxX * c, h, b.maxY * c]
-    )
-  }, [focusTarget, scene.data, focusPaths.data])
+    fly(boxViewpoint([b.minX * c, 0, b.minY * c], [b.maxX * c, 1, b.maxY * c]))
+  }, [focusTarget, scene.data, focusPaths.data, areas])
 
   // Every near-tier device reports the colours it draws; the HUD legend keys
   // their union (and hides when nothing photo-anchored is in view). Above the

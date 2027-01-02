@@ -49,6 +49,26 @@ export function viewAt(
   return { k, x: vw / 2 - cx * k, y: vh / 2 - cy * k }
 }
 
+/** How much of the view's shorter side a tile shown close up takes. */
+const CLOSE_UP_SHARE = 0.3
+
+/** The view with a box (cells) in its middle, close up: as near as the
+ * plan goes for a small one, and a large one still whole. */
+export function closeUp(
+  box: { x: number; y: number; width: number; height: number },
+  vw: number,
+  vh: number,
+  cell: number
+): Transform {
+  const most = Math.max(box.width, box.height, 0.1) * cell
+  const k = Math.min(ZOOM_MAX_K, (Math.min(vw, vh) * CLOSE_UP_SHARE) / most)
+  return {
+    k,
+    x: vw / 2 - (box.x + box.width / 2) * cell * k,
+    y: vh / 2 - (box.y + box.height / 2) * cell * k,
+  }
+}
+
 /** The zoom (k) at which a metre of the plan is `ppm` px on screen. */
 export function kForPpm(ppm: number, cellMm: number, cell: number): number {
   return cellMm > 0 ? (ppm * cellMm) / 1000 / cell : ppm / cell

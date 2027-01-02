@@ -127,7 +127,12 @@ import {
 } from "./plan-detail"
 import type { DetailLevel, DetailMode } from "./plan-detail"
 import { RoomLabelsLayer } from "./room-labels-layer"
-import { clickZoomTarget, rowZoomMinK, tileZoomView } from "./plan-zoom"
+import {
+  clickZoomTarget,
+  closeUp,
+  rowZoomMinK,
+  tileZoomView,
+} from "./plan-zoom"
 import { GlyphSprite, spritePrefix } from "./tile-glyph"
 import type { GlyphSheet } from "./tile-glyph"
 import { clusterMembersOf } from "./cluster-members"
@@ -258,6 +263,9 @@ export interface FloorCanvasApi {
     tile: FloorPlanTile,
     zoom?: number
   ) => { x: number; y: number } | null
+  /** Zoom in until the tile fills a good part of the view, and ring it
+   * until something else is selected ("Show on floor plan"). */
+  showTile: (tile: FloorPlanTile) => void
   /** The tile's centre on screen, in the canvas's own pixels (where the
    * tile popover anchors). */
   tilePoint?: (tile: FloorPlanTile) => { x: number; y: number } | null
@@ -1050,6 +1058,8 @@ export function FloorCanvas({
   // The tile the camera was last sent to (a search pick, a panel's Show
   // on plan, ?tile=): drawn on its own until the next.
   const [focusedTile, setFocusedTile] = useState<string | null>(null)
+  // The tile a link asked to be shown, ringed while it is selected.
+  const [ringedTile, setRingedTile] = useState<string | null>(null)
   // Hovered, found, or pointed at from outside (the rack table, a pick):
   // out of its cluster, on its own.
   const iconLayout = useMemo(() => {
@@ -1090,6 +1100,11 @@ export function FloorCanvas({
     hoveredTile,
     focusedTile,
   ])
+  const ringed = useMemo(() => {
+    const tile =
+      ringedTile && ringedTile === selectedId ? tileById.get(ringedTile) : null
+    return tile ? tileBox(tile) : null
+  }, [ringedTile, selectedId, tileById])
   const tileShown = (id: string) => shows.tiles || focusIds.has(id)
   // The rooms' facts and, from afar, their labels; the base map blanked
   // under the building.
@@ -1747,6 +1762,12 @@ export function FloorCanvas({
         const ty = (tile.y + tile.height / 2) * CELL
         setT({ k, x: rect.width / 2 - tx * k, y: rect.height / 2 - ty * k })
         return { x: rect.width / 2, y: rect.height / 2 }
+      },
+      showTile: (tile) => {
+        setFocusedTile(tile.id)
+        setRingedTile(tile.id)
+        const rect = svgRef.current?.getBoundingClientRect()
+        if (rect) setT(closeUp(tileBox(tile), rect.width, rect.height, CELL))
       },
       focusPoints: (points) => {
         const svg = svgRef.current
@@ -3523,6 +3544,22 @@ export function FloorCanvas({
             }}
             onPress={pressCallout}
           />
+
+          {ringed && (
+            <rect
+              data-shown-tile
+              pointerEvents="none"
+              fill="none"
+              stroke="var(--foreground)"
+              strokeWidth={3 / t.k}
+              x={ringed.x * CELL - 8 / t.k}
+              y={ringed.y * CELL - 8 / t.k}
+              width={ringed.width * CELL + 16 / t.k}
+              height={ringed.height * CELL + 16 / t.k}
+              transform={`rotate(${ringed.rotation},${(ringed.x + ringed.width / 2) * CELL},${(ringed.y + ringed.height / 2) * CELL})`}
+              rx={10 / t.k}
+            />
+          )}
 
           {/* Labels - over the tiles, so "North side" reads over a row.
               Clipped to the grid as the plan is, but for one that opens a

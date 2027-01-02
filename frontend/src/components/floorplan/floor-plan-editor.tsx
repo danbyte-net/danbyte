@@ -108,6 +108,7 @@ import { sceneDrafter } from "./scene-draft"
 import { Edit2dPanel } from "./edit-2d-panel"
 import type { PickedStructure } from "./edit-2d-panel"
 import type { SceneEdit } from "@/components/floorplan3d/scene"
+import type { SceneFocus } from "@/components/floorplan3d/scene-focus"
 import type { ScenePayload } from "@/components/floorplan3d/world"
 import { CoverageLegend, useCameraViews, usePlanRoom } from "./camera-layer"
 import { coverage, coverageRegions } from "./camera-view"
@@ -189,6 +190,8 @@ export interface FloorPlanSearch {
   viz?: "3d"
   /** A tile selected and zoomed onto on arrival ("Show on floor plan"). */
   tile?: string
+  /** With `tile`: a device in that tile's rack or cabinet, shown there. */
+  device?: string
   /** A room, location or area opened and zoomed onto on arrival (a room's
    * Floor plan tab, "Open in floor plan"). */
   area?: string
@@ -240,6 +243,7 @@ export function FloorPlanEditor({
     trace: traceParam,
     viz: vizParam,
     tile: tileParam,
+    device: deviceParam,
     area: areaParam,
     tray: trayParam,
   } = search
@@ -327,11 +331,7 @@ export function FloorPlanEditor({
   // A tray the cable panel lit, cleared with the panel.
   const [panelTray, setPanelTray] = useState<string | null>(null)
   // What the 3D room flies to next: a cable's run, a tile or a tray.
-  const [focus3d, setFocus3d] = useState<{
-    kind: "cable" | "tile" | "tray"
-    id: string
-    n: number
-  } | null>(null)
+  const [focus3d, setFocus3d] = useState<SceneFocus | null>(null)
   const [snapOpen, setSnapOpen] = useState(false)
   // The Snapshot tool's rectangle, or the area "Snapshot this room…" was
   // asked of, while its dialog is open.
@@ -856,6 +856,10 @@ export function FloorPlanEditor({
     if (!a) return
     areaFocusedRef.current = areaParam
     setOpenArea(a.id)
+    if (view3d) {
+      setFocus3d((f) => ({ kind: "area", id: a.id, n: (f?.n ?? 0) + 1 }))
+      return
+    }
     const b = shapeBounds(a, plan.cell_mm)
     requestAnimationFrame(() =>
       canvasApi.current?.focusPoints([
@@ -863,7 +867,7 @@ export function FloorPlanEditor({
         [b.maxX, b.maxY],
       ])
     )
-  }, [areaParam, ed.shapes, plan])
+  }, [areaParam, ed.shapes, plan, view3d])
 
   // ?tray=<id> → choose it and frame it, once the trays have landed.
   const trayFocusedRef = useRef<string | null>(null)
@@ -892,9 +896,22 @@ export function FloorPlanEditor({
     setSelectedId(tile.id)
     // In 3D (a click on another level of the building): fly to it.
     if (view3d)
-      setFocus3d((f) => ({ kind: "tile", id: tile.id, n: (f?.n ?? 0) + 1 }))
-    else requestAnimationFrame(() => canvasApi.current?.focusTile(tile, 2.5))
-  }, [tileParam, tiles, view3d])
+      setFocus3d((f) => ({
+        kind: "tile",
+        id: tile.id,
+        deviceId: deviceParam,
+        n: (f?.n ?? 0) + 1,
+      }))
+    // Its panel opens as a click on it does, and takes room: framed after.
+    const panel = !editing && (!!deviceParam || tileOpen(tile).kind === "panel")
+    if (panel) openTilePanel(tile, deviceParam)
+    if (!view3d)
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => canvasApi.current?.showTile(tile))
+      )
+    // Runs once per tile, when the tiles are there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tileParam, deviceParam, tiles, view3d])
 
   const tracedRef = useRef<string | null>(null)
   useEffect(() => {

@@ -16,6 +16,8 @@ export const Route = createFileRoute("/floorplans/$id")({
     ...(s.viz === "3d" ? { viz: "3d" as const } : {}),
     // ?tile=<id> - arrive zoomed onto one tile ("Show on floor plan").
     ...(typeof s.tile === "string" ? { tile: s.tile } : {}),
+    // &device=<id> - the device in that tile's rack or cabinet to show.
+    ...(typeof s.device === "string" ? { device: s.device } : {}),
     // ?area=<id> - arrive with a room / area opened ("Open in floor plan").
     ...(typeof s.area === "string" ? { area: s.area } : {}),
     // ?tray=<id> - arrive with a cable tray chosen ("Show on plan").
