@@ -42,6 +42,11 @@ float mNoise(vec2 p) {
   return mix(mix(mHash(i), mHash(i + vec2(1.0, 0.0)), f.x),
              mix(mHash(i + vec2(0.0, 1.0)), mHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// Even grain: two sizes, turned, so that its cells don't show up close.
+float mGrain(vec2 p) {
+  vec2 q = mat2(0.8, 0.6, -0.6, 0.8) * p;
+  return mNoise(q) * 0.6 + mNoise(q * 2.3 + 7.0) * 0.4;
+}
 // A line of half width h metres at every pitch: a pixel wide and fainter
 // from afar, and gone before it would shimmer.
 float mLine(float v, float pitch, float h, float px) {
@@ -67,8 +72,8 @@ vec2 mPx = max(fwidth(mP), vec2(1e-5));
 float mFine = 1.0 - smoothstep(0.004, 0.02, max(mPx.x, mPx.y));
 vec3 mBase = diffuseColor.rgb;
 if (uKind < 1.5) {
-  float n = mNoise(mP * 1.3) * 0.55 + mNoise(mP * 5.0) * 0.3 + mNoise(mP * 19.0) * 0.15;
-  float grain = (mNoise(mP * 160.0) - 0.5) * mFine;
+  float n = mNoise(mP * 1.3) * 0.55 + mGrain(mP * 5.0) * 0.3 + mGrain(mP * 19.0) * 0.15;
+  float grain = (mGrain(mP * 160.0) - 0.5) * mFine;
   float joint = max(mLine(mP.x, 2.4, 0.004, mPx.x), mLine(mP.y, 1.2, 0.004, mPx.y));
   vec2 cell = mod(mP, vec2(1.2, 0.6)) - vec2(0.6, 0.3);
   float tie = 1.0 - smoothstep(0.011, 0.014 + mPx.x, length(cell));
@@ -76,11 +81,11 @@ if (uKind < 1.5) {
   mBase *= 1.0 - 0.3 * joint - 0.35 * tie * mFine;
 } else if (uKind < 2.5) {
   vec2 s = mStones(mP, vec2(0.238, 0.067), 0.005, mPx);
-  mBase *= 0.78 + 0.4 * s.y + 0.16 * (mNoise(mP * 90.0) - 0.5) * mFine;
+  mBase *= 0.78 + 0.4 * s.y + 0.16 * (mGrain(mP * 90.0) - 0.5) * mFine;
   mBase = mix(mBase, vec3(0.55, 0.53, 0.49), s.x * 0.85);
 } else if (uKind < 3.5) {
   vec2 s = mStones(mP, vec2(0.4, 0.2), 0.005, mPx);
-  mBase *= 0.9 + 0.16 * s.y + 0.16 * (mNoise(mP * 120.0) - 0.5) * mFine;
+  mBase *= 0.9 + 0.16 * s.y + 0.16 * (mGrain(mP * 120.0) - 0.5) * mFine;
   mBase *= 1.0 - 0.34 * s.x;
 } else if (uKind < 4.5) {
   mBase *= 0.985 + 0.03 * mNoise(mP * 2.0);
