@@ -363,6 +363,15 @@ In 3D the level on screen is complete. Levels below are drawn as slab, walls and
 - A level drawn as outlines takes no pointer, neither for a click nor for what a drag turns around. It lies over the level on screen, and would otherwise catch every click meant for it.
 - A click stops at the floor of the level on screen. Without that it would reach the level below through the floor. Floors and walls of other levels count as empty too: only an object
   changes the level (`BuildingLevels` in `building.tsx`).
+- The names of other levels aren't written. They would lie over the level on screen as if they were there.
+- The levels drawn (`danbyte.floorplan.levels`) are kept in the browser, one choice for all buildings, like the mode of the mouse.
+- The level on screen is y = 0, so the building moves and not the camera when the level changes. The camera is placed once for each building. A new mode or level leaves it where it is,
+  and it may go down to the lowest level drawn (`lowestFloor`). When that level goes away, the camera is lifted to the lowest left.
+- The view is fitted to the building and not to the grid (`buildingBox` in `building-frame.ts`, for 2D and 3D). A plan made from the site map has a grid as large as the site. Walls
+  within 3 m belong to one building, and a closed exterior wall is always one of its own. Buildings with less than a fifth of the objects are left out: neighbours drawn on the map, and a
+  lone camera on the car park. An empty level is fitted to its walls.
+- In 2D the view goes along to the next level in millimetres (`carryView`), so a level with another grid or offset shows the same place. In 3D this doesn't hold yet the first time a
+  level is opened: the room is built anew while the level loads, and opens on the building.
 
 ## The 3D room
 

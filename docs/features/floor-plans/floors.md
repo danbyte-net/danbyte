@@ -69,14 +69,22 @@ The level picker chooses what is drawn:
 |---|---|
 | **All** | Every level. Those below are simple, those above are outlines |
 | **Up to** | This level and those below |
-| **Only** | This level |
+| **Only** | This level. The start, until you choose another. Your browser keeps the choice |
 
 ![A building with five levels in 3D. The ground floor is complete, those above are outlines](../../assets/floor-plans/levels-3d.png)
 
 **Explode** pulls the levels apart, to see the cables between them.
 
 Click an object on another level to go to it. Click the level picker to change level: empty
-floor and walls never do.
+floor and walls never do. What you isolated or focused ends when the level changes.
+
+### The view
+
+2D and 3D open on the building, also when the plan covers the whole site. Press **Fit all** or
+++0++ to get back to it, and once more to see the whole plan.
+
+In 2D the place and the zoom stay when you change level, so you can compare the same corner on
+two floors. In 3D you can go down to the lowest level drawn.
 
 ## Cables between floors {#risers}
 
