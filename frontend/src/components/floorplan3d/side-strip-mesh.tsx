@@ -20,6 +20,8 @@ const STRIP_BODY = "#17171b"
 const STRIP_SELECTED = "#0ea5e9"
 /** Same selection amber as the photo-port quads on device faces. */
 const PORT_SELECTED = "#fbbf24"
+/** A port that is no outlet or inlet: shown while pointed at. */
+const PORT_HOVERED = "#e4e4e7"
 
 /**
  * A side-mounted 0U strip (vertical PDU) standing in the cabinet's zero-U
@@ -65,7 +67,10 @@ export function SideStripMesh({
   showModel?: boolean
   onSelect: () => void
   /** An outlet/port quad was clicked - same contract as DeviceMesh's. */
-  onSelectPort?: (marker: ImagePortMarker, side: "front" | "rear") => void
+  onSelectPort?: (
+    marker: ImagePortMarker,
+    side: "front" | "rear" | "model"
+  ) => void
 }) {
   const [hovered, setHovered] = useState(false)
   const [hoveredPort, setHoveredPort] = useState<string | null>(null)
@@ -96,6 +101,13 @@ export function SideStripMesh({
           name,
           kind: "power-outlet",
         })),
+        // Its other ports have a place only where its model is drawn.
+        ...(box.seat
+          ? Object.entries(dev.strip_kinds ?? {}).map(([name, kind]) => ({
+              name,
+              kind,
+            }))
+          : []),
       ]
     : []
 
@@ -156,10 +168,13 @@ export function SideStripMesh({
         const at = stripPortLocalM(box, dev, p.name)
         const isSel = selectedPort != null && p.name === selectedPort
         const isHot = hoveredPort === p.name
+        const power = p.kind.startsWith("power-")
         // Outlet colour is its own phase leg, else the PDU's feed side.
         const cell = isSel
           ? PORT_SELECTED
-          : feedTint(legs[p.name] ?? "", feedType)
+          : power
+            ? feedTint(legs[p.name] ?? "", feedType)
+            : PORT_HOVERED
         return (
           <mesh
             key={p.name}
@@ -171,7 +186,11 @@ export function SideStripMesh({
               e.stopPropagation()
               // Unmarked power components resolve under face-ports' REAR
               // list (power lives on the back) - pass the matching side.
-              onSelectPort?.({ ...p, x: 0.5, y: 0.5, w: 1, h: 1 }, "rear")
+              // The others are resolved as ports of its model.
+              onSelectPort?.(
+                { ...p, x: 0.5, y: 0.5, w: 1, h: 1 },
+                power ? "rear" : "model"
+              )
             }}
             onPointerOver={(e) => {
               e.stopPropagation()
@@ -191,7 +210,15 @@ export function SideStripMesh({
               // Over the model's own outlet: a tint it shows through.
               key={drawsModel && at.size ? "tint" : "cell"}
               transparent={drawsModel && !!at.size}
-              opacity={drawsModel && at.size ? (isSel || isHot ? 0.7 : 0.4) : 1}
+              opacity={
+                !(drawsModel && at.size)
+                  ? 1
+                  : isSel || isHot
+                    ? 0.7
+                    : power
+                      ? 0.4
+                      : 0
+              }
               depthWrite={!(drawsModel && at.size)}
               color={cell}
               emissive={cell}

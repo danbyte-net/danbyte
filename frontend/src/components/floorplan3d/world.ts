@@ -61,9 +61,12 @@ export interface SceneDevice {
   /** Zero-U side mounting (vertical PDU strips); ""/absent = racked. */
   mount?: "" | "side_left" | "side_right"
   mount_offset_mm?: number | null
-  /** A side-mounted strip's outlets and inlets as its model has them:
+  /** A side-mounted strip's ports as its model has them:
    * `[x, y, z, nx, ny, nz, w, h]`, metres in the model's own frame. */
   strip_ports?: Record<string, number[]>
+  /** The kind of each of those that is no outlet or inlet (its network
+   * port, a sensor port). */
+  strip_kinds?: Record<string, string>
   mount_span_u?: number | null
   u_height: number
   rack_width: "full" | "half"

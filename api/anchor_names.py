@@ -342,6 +342,14 @@ def chassis_port(device, anchor: str) -> tuple[str, str]:
     return kind, interface_name(anchor, m, device.vc_position)
 
 
+def chassis_component(device, anchor: str) -> tuple[str, str] | None:
+    """``chassis_port``, or None when its type has no port of that name."""
+    kind, m = _kind_of(device, "dt", device.device_type, anchor)
+    if m is None or m.resolve(anchor) is None:
+        return None
+    return kind, interface_name(anchor, m, device.vc_position)
+
+
 def module_port(device, module_type, anchor: str, bay_position: str) -> tuple[str, str]:
     """``(kind, name)`` for an installed module's ``port:`` anchor - a
     PSU's ``port:PSU{module}`` is its power port ``PSU1`` in bay "1"."""

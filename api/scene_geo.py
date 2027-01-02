@@ -230,31 +230,43 @@ def racked_device_geo(d, img, feed_types, viewable_types) -> dict:
         d, type_viewable=bool(dt and dt.id in viewable_types), load_parts=False
     )
     if d.position is None and geo["model"]:
-        if ports := strip_ports(d):
+        ports, kinds = strip_ports(d)
+        if ports:
             geo["strip_ports"] = ports
+        if kinds:
+            geo["strip_kinds"] = kinds
     return geo
 
 
-def strip_ports(d) -> dict:
-    """``{name: [x, y, z, nx, ny, nz, w, h]}``: where a side-mounted strip's
-    drawn model has its outlets and inlets (its ``port:`` anchors), in metres
+def strip_ports(d) -> tuple[dict, dict]:
+    """``({name: [x, y, z, nx, ny, nz, w, h]}, {name: kind})``: where a
+    side-mounted strip's drawn model has its ports (its ``port:`` anchors),
+    and the kind of those that are not its outlets or inlets. In metres
     in the model's own frame, ``w`` and ``h`` 0 when it gives no opening. The
     room hangs the model by that frame, so this needs no model file."""
+    from .anchor_names import chassis_component
     from .model_3d import drawn_owner
 
     owner = drawn_owner(d)
     ports = ((owner.model_anchors if owner is not None else None) or {}).get("ports")
     if not isinstance(ports, dict):
-        return {}
+        return {}, {}
     names = {p.name for p in d.power_ports.all()} | {o.name for o in d.power_outlets.all()}
-    out = {}
+    out, kinds = {}, {}
     for name, a in ports.items():
-        if name not in names or not isinstance(a, dict):
+        if not isinstance(a, dict):
             continue
+        kind = None
+        if name not in names:
+            kind, name = chassis_component(d, name) or (None, "")
+            if kind is None or name in names or name in out or kind.startswith("power-"):
+                continue
         p, n, s = a.get("p"), a.get("n") or (0, 0, 1), a.get("s") or (0, 0)
         if isinstance(p, list) and len(p) == 3 and len(n) == 3 and len(s) == 2:
             out[name] = [round(float(v), 4) for v in (*p, *n, *s)]
-    return out
+            if kind:
+                kinds[name] = kind
+    return out, kinds
 
 
 #: A resolved pathway's fields the 3D views read (api.rack_pathways).
