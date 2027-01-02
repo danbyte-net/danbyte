@@ -41,7 +41,7 @@ function PostsPicture({ measure }: { measure: "front" | "depth" }) {
         d={`M44 ${y0}V${y1}M41 ${y0}h6M41 ${y1}h6`}
         fill="none"
         strokeWidth={1.5}
-        className="stroke-primary"
+        className="stroke-sky-500"
       />
     </svg>
   )
