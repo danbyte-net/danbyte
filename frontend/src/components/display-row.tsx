@@ -5,6 +5,7 @@ import { SlidersHorizontal } from "lucide-react"
 
 import { BarMenuTrigger } from "@/components/map-toolbar"
 import { InfoTip } from "@/components/ui/info-tip"
+import { Kbd } from "@/components/ui/kbd"
 import {
   Popover,
   PopoverContent,
@@ -76,6 +77,8 @@ interface RowProps {
   label: string
   /** An explanation behind an (i). */
   info?: ReactNode
+  /** The key that does the same in the view. */
+  shortcut?: string
   /** Why the setting does nothing now: the row is greyed and says so when
    * pointed at or focused. */
   disabled?: string | false
@@ -85,6 +88,7 @@ interface RowProps {
 export function DisplayRow({
   label,
   info,
+  shortcut,
   disabled,
   children,
 }: RowProps & {
@@ -110,6 +114,7 @@ export function DisplayRow({
         {label}
       </label>
       {info && <InfoTip>{info}</InfoTip>}
+      {shortcut && <Kbd>{shortcut}</Kbd>}
       <span
         className={cn(
           "ml-auto flex items-center",

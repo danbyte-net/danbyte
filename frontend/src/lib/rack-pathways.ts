@@ -61,12 +61,14 @@ export const LID_LABEL: Record<RackPathwayLid, string> = {
   off: "Off",
 }
 
-/** Whether a 3D view draws a manager's lid, which auto leaves to whether it
- * shows cables. */
+/** Whether a 3D view draws a manager's lid: as the viewer chose (Display →
+ * Lids), and until then auto leaves it to whether the view shows cables. A
+ * manager set to off has none. */
 export const lidShown = (
   lid: RackPathwayLid | "" | undefined,
-  cables: "show" | "ghost" | "hide"
-) => lid === "on" || (lid !== "off" && cables === "hide")
+  cables: "show" | "ghost" | "hide",
+  chosen: boolean | null = null
+) => lid !== "off" && (chosen ?? (lid === "on" || cables === "hide"))
 
 const FACE_LABEL = { front: "front", rear: "rear", full: "full depth" }
 const SURFACE_LABEL = { top: "Roof", bottom: "Floor", side: "Side panel" }

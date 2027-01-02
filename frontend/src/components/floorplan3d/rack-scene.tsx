@@ -8,7 +8,12 @@ import { api } from "@/lib/api"
 import { legendIsEmpty } from "@/lib/faceplate-colors"
 import { useStacksMode } from "@/lib/stacks-pref"
 import { stackOf } from "@/lib/stacks"
-import { useCableShapeChoice, useCableWaysMode } from "@/lib/cable-ways-pref"
+import {
+  setCableWaysMode,
+  useCableShapeChoice,
+  useCableWaysMode,
+} from "@/lib/cable-ways-pref"
+import { setLidsShown, useLidsShown, useViewKey } from "@/lib/lids-pref"
 import { CableWayStore } from "@/lib/cable-way-store"
 import { CordEndStore } from "@/lib/cord-run"
 import { PickedWayCard } from "@/components/cable-way-pick-card"
@@ -306,6 +311,17 @@ function RackView({
   const captureRef = useRef<StageCapture | null>(null)
 
   const [view] = useState(() => new ViewControl())
+  const lidsShown = useLidsShown(waysMode)
+  useViewKey(
+    "l",
+    () => setLidsShown(!lidsShown),
+    () => view.over
+  )
+  useViewKey(
+    "k",
+    () => setCableWaysMode(waysMode === "hide" ? "show" : "hide"),
+    () => view.over
+  )
   const openPartMenu = (at: PartMarkerAt) => {
     view.claim(true)
     setPartMenu(at)

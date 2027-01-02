@@ -17,12 +17,14 @@ import {
   useCableWaysFill,
   useCableWaysMode,
 } from "@/lib/cable-ways-pref"
+import { setLidsShown, useLidsShown } from "@/lib/lids-pref"
 import {
   PLUGGABLES_LABEL,
   PLUGGABLES_MODES,
   setPluggablesMode,
   usePluggablesMode,
 } from "@/lib/pluggables-pref"
+import type { CableWaysMode } from "@/lib/cable-ways-pref"
 import { setPortLabelsShown, usePortLabelsShown } from "@/lib/port-labels-pref"
 import type { RenderQuality } from "@/lib/render-quality"
 import {
@@ -65,6 +67,20 @@ export function StackCablesRow({ disabled }: { disabled?: string | false }) {
   )
 }
 
+/** The lids of the cable managers, in a view that shows its cables as
+ * `cables`. */
+export function LidsRow({ cables }: { cables: CableWaysMode }) {
+  return (
+    <DisplaySwitch
+      label="Lids"
+      info="The lids of the cable managers."
+      shortcut="L"
+      checked={useLidsShown(cables)}
+      onChange={setLidsShown}
+    />
+  )
+}
+
 /** The Display menu of a rack's 3D view. */
 export function RackDisplayMenu({ quality }: { quality: RenderQuality }) {
   const { faceplatePortLabels } = useMe()
@@ -91,6 +107,7 @@ export function RackDisplayMenu({ quality }: { quality: RenderQuality }) {
       <DisplayDivider />
       <DisplaySelect
         label="Cables in racks"
+        shortcut="K"
         value={ways}
         options={options(CABLE_WAYS_MODES, CABLE_WAYS_LABEL)}
         onChange={setCableWaysMode}
@@ -104,6 +121,7 @@ export function RackDisplayMenu({ quality }: { quality: RenderQuality }) {
         onChange={setCableShape}
       />
       <StackCablesRow />
+      <LidsRow cables={ways} />
       <DisplaySwitch
         label="Cable manager fill"
         info="Colors each cable manager by how full it is."
