@@ -66,9 +66,8 @@ def clean_lanes(raw, tenant, user=None, had=()) -> list[dict]:
         raise ValidationError({"lanes": "A list of lanes."})
     if len(raw) > MAX_LANES:
         raise ValidationError({"lanes": f"At most {MAX_LANES} lanes."})
-    tags = {_uuid(x.get("tag")) or x.get("tag") for x in raw if x.get("tag")}
     known = {}
-    if tags:
+    if any(x.get("tag") for x in raw):
         from django.db.models import Q
 
         rows = Tag.objects.filter(Q(tenant=tenant) | Q(tenant__isnull=True))
