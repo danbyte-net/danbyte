@@ -658,9 +658,8 @@ export default function FloorScene3D({
   })
   // Where the racks' ways leave them: the room's runs carry on from there.
   const wayExits = useMemo(
-    () =>
-      !scene.data || waysMode === "hide" ? null : roomWayExits(scene.data),
-    [scene.data, waysMode]
+    () => (scene.data ? roomWayExits(scene.data) : null),
+    [scene.data]
   )
   const wayCableIds = useMemo(
     () =>
@@ -1860,6 +1859,7 @@ export default function FloorScene3D({
               selectedId={cableSel}
               skip={stackCables}
               exits={wayExits}
+              inRacks={waysMode !== "hide"}
               dimOthers={wayPicked}
               onSelect={(id, at) => {
                 setSelection(null)
@@ -1881,7 +1881,7 @@ export default function FloorScene3D({
               planId={planId}
               scene={data}
               scale={cableScale}
-              exits={wayExits}
+              exits={waysMode === "hide" ? null : wayExits}
             />
           )}
           <WayTraceParts plan={data.plan} tiles={data.tiles} />

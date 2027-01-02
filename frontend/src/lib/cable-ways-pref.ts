@@ -7,7 +7,7 @@ import type { RenderQuality } from "@/lib/render-quality"
  * docs/dcim/racks.md → Cable ways → In 3D): Show (default) draws each
  * cable along its way through the rack's managers, Ghost draws them
  * see-through with the managers and entries still solid, Hide draws none
- * (the room's runs then go port to port as before). "Fill" colours the
+ * (the room's runs then start where they leave the rack). "Fill" colours the
  * managers by how full they are (indicative). Per-browser choices shared
  * by the rack's 3D view and the 3D room, kept like the Stacks one.
  */

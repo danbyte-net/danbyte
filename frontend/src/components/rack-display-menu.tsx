@@ -82,13 +82,23 @@ export function LidsRow({ cables }: { cables: CableWaysMode }) {
 }
 
 /** The Display menu of a rack's 3D view. */
-export function RackDisplayMenu({ quality }: { quality: RenderQuality }) {
+export function RackDisplayMenu({
+  quality,
+  cables,
+  onCables,
+}: {
+  quality: RenderQuality
+  /** Whether the view draws any cables. */
+  cables: boolean
+  onCables: (on: boolean) => void
+}) {
   const { faceplatePortLabels } = useMe()
   const portLabels = usePortLabelsShown()
   const shape = useCableShapeChoice(quality)
   const ways = useCableWaysMode()
   const fill = useCableWaysFill()
   const blanks = useBlanksShown()
+  const needsCables = !cables && "Only with Cables on"
   return (
     <DisplayPopover>
       <PluggablesRow />
@@ -105,9 +115,15 @@ export function RackDisplayMenu({ quality }: { quality: RenderQuality }) {
         onChange={setBlanksShown}
       />
       <DisplayDivider />
+      <DisplaySwitch
+        label="Cables"
+        shortcut="K"
+        checked={cables}
+        onChange={onCables}
+      />
       <DisplaySelect
         label="Cables in racks"
-        shortcut="K"
+        disabled={needsCables}
         value={ways}
         options={options(CABLE_WAYS_MODES, CABLE_WAYS_LABEL)}
         onChange={setCableWaysMode}
@@ -115,13 +131,13 @@ export function RackDisplayMenu({ quality }: { quality: RenderQuality }) {
       <DisplaySelect
         label="Cable shape"
         info="Natural lets short cables hang from port to port."
-        disabled={shape.disabled}
+        disabled={needsCables || shape.disabled}
         value={shape.value}
         options={options(CABLE_SHAPES, CABLE_SHAPE_LABEL)}
         onChange={setCableShape}
       />
-      <StackCablesRow />
-      <LidsRow cables={ways} />
+      <StackCablesRow disabled={needsCables} />
+      <LidsRow cables={cables ? ways : "hide"} />
       <DisplaySwitch
         label="Cable manager fill"
         info="Colors each cable manager by how full it is."

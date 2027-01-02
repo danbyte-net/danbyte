@@ -54,6 +54,7 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 | **Pluggables** | Shows, ghosts or hides transceivers and plugs |
 | **Port labels** | The names on the ports |
 | **Blank panels** | Blanking panels in empty units |
+| **Cables** | All cables in this view and the plugs on them. Key **K**. They are on again when you open the page |
 | **Cables in racks** | Shows, ghosts or hides cables with a [route in the rack](cables.md#cable-ways). **Hide** also takes the plugs out of the ports |
 | **Cable shape** | How short patch cables hang, see [Cable shape](cables.md#cable-shape) |
 | **Stack cables** | Shows, ghosts or hides stack cables |

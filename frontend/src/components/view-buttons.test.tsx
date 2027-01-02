@@ -67,7 +67,7 @@ describe("Ports", () => {
 
 describe("the rack's Display menu", () => {
   it("holds every choice, and says why the shape can't change", () => {
-    show(<RackDisplayMenu quality="low" />)
+    show(<RackDisplayMenu quality="low" cables onCables={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Display" }))
     for (const label of [
       "Pluggables",

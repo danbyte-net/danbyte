@@ -1507,6 +1507,7 @@ export function CablesLayer({
   onSelect,
   skip,
   exits = null,
+  inRacks = true,
   dimOthers = false,
 }: {
   planId: string
@@ -1528,6 +1529,10 @@ export function CablesLayer({
   /** Where the racks' cable ways leave them (`roomWayExits`): runs with a
    * way start there. Null: port to port. */
   exits?: WayExits | null
+  /** False: the cables in the racks are hidden. Those between two ports of
+   * one rack are left out, and the others start where they leave it. One
+   * picked or traced still runs from port to port. */
+  inRacks?: boolean
   /** A cable way is picked (cable-ways-3d): the other runs ghost. */
   dimOthers?: boolean
 }) {
@@ -1558,17 +1563,34 @@ export function CablesLayer({
     for (const cp of cables) {
       if (skip?.has(cp.id)) continue
       const [a, b] = cords ? runCords(scene, sites, cp, cords) : [null, null]
-      const sig = `${endSignature(a)}\u0000${endSignature(b)}`
+      const whole = !inRacks && (cp.id === selectedId || traced.has(cp.id))
+      if (!inRacks && !whole && cp.a_tiles[0] === cp.b_tiles[0]) continue
+      const sig = `${whole}\u0000${endSignature(a)}\u0000${endSignature(b)}`
       let hit = kept.get(cp.id)
       if (!hit || hit.sig !== sig) {
-        hit = { sig, run: cableRun(scene, sites, cp, cords, exits, lay) }
+        hit = {
+          sig,
+          run: cableRun(scene, sites, cp, cords, whole ? null : exits, lay),
+        }
         kept.set(cp.id, hit)
       }
       if (hit.run) out.push({ cp, run: hit.run })
     }
     return out
     // `version` stands for what `cords` holds.
-  }, [paths.data, scene, sites, cords, version, skip, exits, lay])
+  }, [
+    paths.data,
+    scene,
+    sites,
+    cords,
+    version,
+    skip,
+    exits,
+    lay,
+    inRacks,
+    selectedId,
+    traced,
+  ])
 
   // Each run is its own Line2/tube draw call, so a big hall is well over a
   // thousand per frame - the dominant cost while orbiting. Hide the bulk layer

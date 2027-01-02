@@ -6,13 +6,10 @@ import * as THREE from "three"
 
 import { api } from "@/lib/api"
 import { legendIsEmpty } from "@/lib/faceplate-colors"
+import { CablesOffContext } from "@/lib/cables-off"
 import { useStacksMode } from "@/lib/stacks-pref"
 import { stackOf } from "@/lib/stacks"
-import {
-  setCableWaysMode,
-  useCableShapeChoice,
-  useCableWaysMode,
-} from "@/lib/cable-ways-pref"
+import { useCableShapeChoice, useCableWaysMode } from "@/lib/cable-ways-pref"
 import { setLidsShown, useLidsShown, useViewKey } from "@/lib/lids-pref"
 import { CableWayStore } from "@/lib/cable-way-store"
 import { CordEndStore } from "@/lib/cord-run"
@@ -247,8 +244,13 @@ function RackView({
   const { devices: leds, stacks } = useDeviceLedsPayload(
     useDrawnModelDevices(budget)
   )
-  const stacksMode = useStacksMode()
-  const waysMode = useCableWaysMode()
+  // All cables off in this view: it isn't kept, so that no other view opens
+  // without them.
+  const [cables, setCables] = useState(true)
+  const stacksChoice = useStacksMode()
+  const waysChoice = useCableWaysMode()
+  const stacksMode = cables ? stacksChoice : "hide"
+  const waysMode = cables ? waysChoice : "hide"
   const ways = useContext(CableWaysContext)!
   const pluggables = useDrawnPluggables()
   const { width, depth, height } = rackFootprintM(rack)
@@ -319,7 +321,7 @@ function RackView({
   )
   useViewKey(
     "k",
-    () => setCableWaysMode(waysMode === "hide" ? "show" : "hide"),
+    () => setCables(!cables),
     () => view.over
   )
   const openPartMenu = (at: PartMarkerAt) => {
@@ -416,7 +418,11 @@ function RackView({
             onMore={connected.showMore}
           />
           {stacksMode !== "hide" && <StackCablesMenu store={stackLinks} />}
-          <RackDisplayMenu quality={quality} />
+          <RackDisplayMenu
+            quality={quality}
+            cables={cables}
+            onCables={setCables}
+          />
           <BarButton
             onClick={() =>
               downloadStagePng(captureRef.current, `${rack.name}-3d.png`)
@@ -451,24 +457,26 @@ function RackView({
           captureRef={captureRef}
           onPointerMissed={clearMarks}
         >
-          <RackMesh
-            {...shared}
-            tile={tile}
-            engaged
-            plugsFirst
-            markReserved
-            plate={!row.length}
-            // The rack itself is the page: a click on its frame picks
-            // nothing, and lets go of what was picked.
-            onSelect={(sel) => setSelection(sel.kind === "rack" ? null : sel)}
-          />
-          {row.length > 0 && (
-            <ConnectedRacks
+          <CablesOffContext.Provider value={!cables}>
+            <RackMesh
+              {...shared}
               tile={tile}
-              row={row}
-              rack={{ ...shared, markReserved: true, onSelect: setSelection }}
+              engaged
+              plugsFirst
+              markReserved
+              plate={!row.length}
+              // The rack itself is the page: a click on its frame picks
+              // nothing, and lets go of what was picked.
+              onSelect={(sel) => setSelection(sel.kind === "rack" ? null : sel)}
             />
-          )}
+            {row.length > 0 && (
+              <ConnectedRacks
+                tile={tile}
+                row={row}
+                rack={{ ...shared, markReserved: true, onSelect: setSelection }}
+              />
+            )}
+          </CablesOffContext.Provider>
           <StackCables stacks={stacks} mode={stacksMode} />
           <WayTraceParts plan={SOLO_PLAN} tiles={tiles} />
           <TraceHighlight />
