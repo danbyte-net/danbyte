@@ -127731,6 +127731,7 @@ components:
             * `mid` - Mid
             * `rear` - Rear
             * `reversed` - Reversed
+            * `none` - No brackets
           oneOf:
           - $ref: '#/components/schemas/EarPositionEnum'
           - $ref: '#/components/schemas/BlankEnum'
@@ -129489,6 +129490,7 @@ components:
             * `mid` - Mid
             * `rear` - Rear
             * `reversed` - Reversed
+            * `none` - No brackets
           oneOf:
           - $ref: '#/components/schemas/EarPositionEnum'
           - $ref: '#/components/schemas/BlankEnum'
@@ -132582,12 +132584,14 @@ components:
       - mid
       - rear
       - reversed
+      - none
       type: string
       description: |-
         * `front` - Front
         * `mid` - Mid
         * `rear` - Rear
         * `reversed` - Reversed
+        * `none` - No brackets
     EditScopeEnum:
       enum:
       - all
@@ -158470,6 +158474,7 @@ components:
             * `mid` - Mid
             * `rear` - Rear
             * `reversed` - Reversed
+            * `none` - No brackets
           oneOf:
           - $ref: '#/components/schemas/EarPositionEnum'
           - $ref: '#/components/schemas/BlankEnum'
