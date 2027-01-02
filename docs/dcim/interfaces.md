@@ -57,7 +57,7 @@ Tick the rows and press **Edit**. Fields on **Keep current** don't change. See [
 | | |
 |---|---|
 | **From the device type** | Type, description, enabled, management only, PoE, combo group, stack port |
-| **Cleared** | Speed, duplex, MTU, 802.1Q mode, VLANs, VRF, LAG, bridge, LACP, MACsec |
+| **Cleared** | Speed, duplex, MTU, 802.1Q mode, VLANs, VRF, LAG and its bond settings, bridge, LACP, MACsec, EVPN multihoming uplink |
 | **Stays** | Cable, IP addresses, MAC address, name, label, status, tags, custom fields, uplink |
 
 It only changes Danbyte, not the device. An interface that you added yourself isn't in the device type, so it can't be reset. The change log has the old values.
