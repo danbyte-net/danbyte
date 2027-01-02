@@ -181,7 +181,7 @@ lines and a run along the edge is on the pad (`api/raised_floor_geometry.py`). T
   read it there. It is known only when both sides are. 3D draws an assumed size for the rest, but the plan keeps their cell and reports no overlap.
 - **Cable managers outside the frame** are the rack's reach: how far it goes past its own width on its left and its right, seen from its front (`reach_mm` in
   `api/real_size.py`). It comes from the places `api/rack_pathways.py` resolves for the rack's vertical managers, the ones 3D draws, so the kit, the type, the
-  rack's own and hidden ones all count as they are. A 0U channel of the kit counts only while a device hangs in it. Doors and panels stand inside the width.
+  rack's own and hidden ones all count as they are. A 0U channel of the kit counts only while a device hangs in it, and only when it stands outside the rack's width. Doors and panels stand inside the width.
 - The tile stays the frame, so its place and centre mean the same as before. Overlaps, snapping, **Line up row…**, the free place for a new rack and what is in
   the way use the frame with the reach, over the full depth of the rack. The edge of the plan and a tile dropped on a tile still count the frame only, because
   two racks may share a manager. The rack's left is on the plan's right when its front faces up, see `reach_along` in `rack_rows.py`.
