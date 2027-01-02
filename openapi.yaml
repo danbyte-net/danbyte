@@ -14,7 +14,8 @@ paths:
         The tenant's parts. Filters: ``kind``, ``connector``, ``fits`` (a
         port type slug), ``pack`` (a pack name), ``in_use`` (true / false),
         ``search`` (name, vendor, standard or a part number). Each row's
-        ``in_use`` counts the ports and spare records that show it.
+        ``in_use`` counts the ports and spare records that show it, or for a
+        rack part its places in racks and rack types.
       parameters:
       - name: count
         required: false
@@ -160,8 +161,8 @@ paths:
     delete:
       operationId: accessory_types_destroy
       description: |-
-        Delete a part nothing uses: no record names it, and no port
-        shows it (as anyone sees them).
+        Delete a part nothing uses: no record names it, no port shows it
+        and it is in no rack (as anyone sees them).
       parameters:
       - in: path
         name: id
@@ -8638,6 +8639,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cabinet'
+          description: ''
+  /api/cable-managers/:
+    get:
+      operationId: cable_managers_list
+      description: |-
+        The cable managers of all racks. Filters: ``rack``, ``accessory_type``
+        and ``search`` (rack, model or name).
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - cable-managers
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCableManagerList'
+          description: ''
+  /api/cable-managers/{id}/:
+    get:
+      operationId: cable_managers_retrieve
+      description: |-
+        The cable managers of all racks. Filters: ``rack``, ``accessory_type``
+        and ``search`` (rack, model or name).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this rack pathway.
+        required: true
+      tags:
+      - cable-managers
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CableManager'
+          description: ''
+  /api/cable-managers/facets/:
+    get:
+      operationId: cable_managers_facets_retrieve
+      description: The list's facet counts and sortable columns (api.list_table).
+      summary: Facet counts and sortable columns of the list
+      tags:
+      - cable-managers
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/cable-managers/table-ids/:
+    get:
+      operationId: cable_managers_table_ids_retrieve
+      description: |-
+        Every id the list's filters match, in its order - what *Select
+        all* ticks across pages. Capped at ``API_MAX_SELECT`` ids.
+      summary: Every id the list's filters match
+      tags:
+      - cable-managers
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
           description: ''
   /api/cable-routes/:
     get:
@@ -112884,6 +112999,11 @@ components:
         model_url:
           type: string
           readOnly: true
+        front_image:
+          type: string
+          nullable: true
+          readOnly: true
+          description: A rack part's front, as the rack elevation draws it.
         pack_import:
           readOnly: true
           nullable: true
@@ -112906,6 +113026,7 @@ components:
       required:
       - connector
       - created_at
+      - front_image
       - id
       - in_use
       - kind
@@ -119024,6 +119145,82 @@ components:
       - type_display
       - updated_at
       - ways
+    CableManager:
+      type: object
+      description: One cable manager as its rack has it.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Its row in /api/rack-pathways/.
+        key:
+          type: string
+          description: Its key among the pathways of its rack.
+        name:
+          type: string
+        rack:
+          allOf:
+          - $ref: '#/components/schemas/_Ref'
+          nullable: true
+        rack_type:
+          allOf:
+          - $ref: '#/components/schemas/_Ref'
+          nullable: true
+          description: Set when every rack of this type has it.
+        site:
+          allOf:
+          - $ref: '#/components/schemas/_Ref'
+          nullable: true
+        kind:
+          $ref: '#/components/schemas/CableManagerKindEnum'
+        subkind:
+          type: string
+        side:
+          type: string
+        face:
+          type: string
+        u_from:
+          type: integer
+          nullable: true
+        u_to:
+          type: integer
+          nullable: true
+        accessory_type:
+          allOf:
+          - $ref: '#/components/schemas/_Ref'
+          nullable: true
+        cables:
+          type: integer
+          nullable: true
+          description: Null on a rack type, and without view on cable routes.
+        full_pct:
+          type: integer
+          nullable: true
+          description: How full it is, in percent of its fill limit.
+      required:
+      - accessory_type
+      - cables
+      - face
+      - full_pct
+      - id
+      - key
+      - kind
+      - name
+      - rack
+      - rack_type
+      - side
+      - site
+      - subkind
+      - u_from
+      - u_to
+    CableManagerKindEnum:
+      enum:
+      - horizontal
+      - vertical
+      type: string
+      description: |-
+        * `horizontal` - horizontal
+        * `vertical` - vertical
     CableMini:
       type: object
       description: |-
@@ -148742,6 +148939,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Cable'
+    PaginatedCableManagerList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CableManager'
     PaginatedCableRouteList:
       type: object
       required:
@@ -191839,6 +192059,17 @@ components:
         create:
           type: boolean
           default: false
+      required:
+      - id
+      - name
+    _Ref:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
       required:
       - id
       - name
