@@ -33,7 +33,9 @@ You need *add* on device types, or on module types for a module.
 
 ## Install a model pack {#installing-in-the-app}
 
-1. Under **3D model packs**, press **Install** at a pack. Or press **Install pack…** on **DCIM → Device library** and give a `.zip` or its address.
+1. Under **3D model packs**, press **Install** at a pack. Or press **Install pack…** on **DCIM → Device library** and give a `.zip` or its address. That window also lists the packs you have.
+
+    The same is under **Add from pack** on the lists of racks, rack types, cabinets, cabinet types and cable manager models.
 2. Wait for the check. It lists the types that will be made or changed, and every problem.
 3. Look at **Needs**. When another pack is missing, tick **Install with it**.
 4. Press **Install**.

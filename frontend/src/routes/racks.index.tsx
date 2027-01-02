@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
+import { AddFromPack } from "@/components/add-from-pack"
 import { TableActions } from "@/components/table-actions"
 import { type ColumnDef } from "@tanstack/react-table"
 import { useCallback, useMemo, useState } from "react"
@@ -106,6 +107,7 @@ function RacksPage() {
       actions={
         <>
           <TableActions ioType="rack" />
+          <AddFromPack />
           <Button size="sm" variant="outline" asChild>
             <Link to="/racks/elevations">Elevations</Link>
           </Button>

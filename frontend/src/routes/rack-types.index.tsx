@@ -21,6 +21,7 @@ import {
 import { DataTable } from "@/components/data-table"
 import { buildRackTypeColumns } from "@/components/columns/rack-type-columns"
 import { ListPageShell } from "@/components/list-page-shell"
+import { AddFromPack } from "@/components/add-from-pack"
 import { TableActions } from "@/components/table-actions"
 import { useMe } from "@/lib/use-me"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -85,6 +86,7 @@ function RackTypesPage() {
       actions={
         <>
           <TableActions ioType="racktype" />
+          <AddFromPack />
           {/* The NetBox library's rack-types folder, through the same
               import the device types use. */}
           {canAdd && canImport && (
