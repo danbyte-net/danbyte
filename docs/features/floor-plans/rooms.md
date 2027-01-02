@@ -102,9 +102,9 @@ usual thickness. Change the list under **Organization → Building materials**. 
 
 | To set | Where |
 |---|---|
-| All walls of a plan | **Edit** the floor plan → **Wall material** |
+| All walls of a plan | In **Edit**, **Plan settings** (the button right of **Export**) → **Wall material** |
 | One wall | Select the wall → **Material** |
-| The ceiling | **Edit** the floor plan → **Ceiling material**, **Ceiling color** and **Ceiling thickness (mm)** |
+| The ceiling | In **Edit**, **Plan settings** → **Ceiling material**, **Ceiling color** and **Ceiling thickness (mm)** |
 
 The textures are *Plain*, *Concrete*, *Brick*, *Blocks*, *Drywall*, *Wood*, *Metal*, *Glass* and
 *Ceiling tiles*. You see them in 3D, and you can see through glass. The 2D plan shows the color
