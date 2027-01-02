@@ -103,8 +103,10 @@ def reach_mm(rack, items=None, gear=None) -> dict | None:
             far["left"] = max(far["left"], -geo["x0"] - width / 2)
             far["right"] = max(far["right"], geo["x1"] - width / 2)
         elif it["kind"] == "channel" and it["source"] == "kit":
-            seats[it["key"]] = abs(geo["x"]) + _STRIP_HALF_MM - width / 2
-    if any(v > 0 for v in seats.values()):
+            # A channel inside the rack's width keeps its strip inside too.
+            if abs(geo["x"]) >= width / 2:
+                seats[it["key"]] = abs(geo["x"]) + _STRIP_HALF_MM - width / 2
+    if seats:
         if gear is None:
             gear = getattr(rack, "side_gear", None)
         if gear is None:

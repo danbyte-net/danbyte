@@ -512,9 +512,10 @@ function PlacedDevice({
           />
         </group>
       )}
-      {!ghosted && (
+      {!ghosted && (selected || check || !fit || overBudget) && (
         // The outline: the selection blue, else the monitoring state's
-        // colour, else the plain edge line.
+        // colour, else the plain edge line of a box. A model has its own
+        // edges.
         <lineSegments
           position={[0, h / 2, 0]}
           geometry={dome ? dome.edges : sharedEdges(w, h, d)}

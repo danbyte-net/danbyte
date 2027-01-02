@@ -225,6 +225,17 @@ class ReachTests(RealSizeBase):
             tenant=self.tenant, name="PDU", site=self.site, rack=r, mount="side_right")
         self.assertEqual(self.mm(r), (0, 56))
 
+    def test_a_0u_channel_inside_the_width_takes_no_floor(self):
+        r = self.opened("R1")
+        for side in ("left", "right"):
+            self.hide(side, rack=r)
+        for side, x in (("left", -0.282), ("right", 0.282)):
+            self.kit.parts[f"channel:0u:{side}:rear"]["at"][0] = x
+        self.kit.save()
+        Device.objects.create(
+            tenant=self.tenant, name="PDU", site=self.site, rack=r, mount="side_right")
+        self.assertEqual(self.mm(r), (0, 0))
+
     def test_the_api_answers_it_beside_the_size(self):
         r = self.opened("R1")
         want = {"left_mm": 156, "right_mm": 156}
