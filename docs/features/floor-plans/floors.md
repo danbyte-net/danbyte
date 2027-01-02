@@ -75,6 +75,9 @@ The level picker chooses what is drawn:
 
 **Explode** pulls the levels apart, to see the cables between them.
 
+Click an object on another level to go to it. Click the level picker to change level: empty
+floor and walls never do.
+
 ## Cables between floors {#risers}
 
 A **riser** is where cables leave a floor: a shaft, or a sleeve through the slab.

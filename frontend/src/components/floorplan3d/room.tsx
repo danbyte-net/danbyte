@@ -88,6 +88,7 @@ export function Room({
   muted = true,
   slab = true,
   lifted,
+  onFloor,
 }: {
   scene: ScenePayload
   /** The raised floors that are see-through now: the slab, and a picture
@@ -101,6 +102,9 @@ export function Room({
    * framed on a site-sized map would otherwise float a slab the size of
    * the map over the ground. */
   slab?: boolean
+  /** A click on a picture on the floor. In a building it must stop there,
+   * or it would reach the level below. */
+  onFloor?: () => void
   xray?: boolean
   /** The plan's CAD drawing rasterised for the floor (cad-layer.tsx
    * `useCadFloorImage`), with its placement. Takes the blueprint's place:
@@ -203,6 +207,7 @@ export function Room({
           muted={muted && mutesBasemap(plan.basemap)}
           dark={dark}
           under
+          onClick={onFloor}
         />
       )}
       {drawingFloor && plan.background_shown !== false && (
@@ -217,6 +222,7 @@ export function Room({
           opacity={plan.background_opacity / 100}
           muted={muted}
           dark={dark}
+          onClick={onFloor}
         />
       )}
       {/* Grid lines a hair above the slab, fading with distance */}
@@ -476,6 +482,7 @@ export function Blueprint({
   dark,
   under = false,
   floor,
+  onClick,
 }: {
   url: string
   /** What it lies on (`openedFloor`); left out, the whole rectangle. */
@@ -488,6 +495,7 @@ export function Blueprint({
   /** The base map: drawn first, a hair lower, so the floor drawing lies
    * over it. */
   under?: boolean
+  onClick?: () => void
 }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null)
   useEffect(() => {
@@ -522,6 +530,14 @@ export function Blueprint({
       rotation={floor ? undefined : [-Math.PI / 2, 0, 0]}
       position={floor ? [0, y, 0] : [w / 2, y, d / 2]}
       renderOrder={under ? -1 : 0}
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation()
+              onClick()
+            }
+          : undefined
+      }
     >
       {!floor && <planeGeometry args={[w, d]} />}
       <meshBasicMaterial

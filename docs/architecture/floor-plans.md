@@ -360,6 +360,10 @@ its own ceiling and the slab above it below the next floor.
 In 3D the level on screen is complete. Levels below are drawn as slab, walls and boxes, and levels above as outlines. Each level loads its scene when it is first shown.
 **Explode** moves the levels 6 m apart at full, and the animation takes 4 seconds.
 
+- A level drawn as outlines takes no pointer, neither for a click nor for what a drag turns around. It lies over the level on screen, and would otherwise catch every click meant for it.
+- A click stops at the floor of the level on screen. Without that it would reach the level below through the floor. Floors and walls of other levels count as empty too: only an object
+  changes the level (`BuildingLevels` in `building.tsx`).
+
 ## The 3D room
 
 ### Camera

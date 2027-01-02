@@ -1391,6 +1391,17 @@ export default function FloorScene3D({
           ? focusAction
           : null
 
+  // A click into nothing - or, in a building, on empty floor: that one stops
+  // at the floor, or it would reach the level below.
+  const clickEmpty = () => {
+    clearMarks()
+    edit?.onSelect(null)
+    setConnecting(null)
+    // Focus follows the selection: both end.
+    setFocusOn(false)
+  }
+  const inBuilding = !!building && levels.length > 1 && building.mode !== "only"
+
   return (
     // data-floor-canvas: a click in the room is the room's to interpret, as
     // on the 2D canvas - the pinned tile popover does not dismiss on it.
@@ -1452,13 +1463,7 @@ export default function FloorScene3D({
           ].join(),
         })}
         invalidateRef={invalidateRef}
-        onPointerMissed={() => {
-          clearMarks()
-          edit?.onSelect(null)
-          setConnecting(null)
-          // Focus follows the selection - a click into nothing ends both.
-          setFocusOn(false)
-        }}
+        onPointerMissed={clickEmpty}
       >
         <RoomContexts
           stacks={stackScene}
@@ -1472,16 +1477,23 @@ export default function FloorScene3D({
             ceiling={showCeiling}
             drawingFloor={drawingFloor}
             muted={muteBackground}
-            slab={!(building && levels.length > 1 && building.mode !== "only")}
+            slab={!inBuilding}
+            onFloor={inBuilding ? clickEmpty : undefined}
             lifted={liftedPads}
           />
-          {building && levels.length > 1 && building.mode !== "only" && (
+          {inBuilding && (
             <>
-              <Slab scene={data} sink lifted={liftedPads} />
+              <Slab
+                scene={data}
+                sink
+                lifted={liftedPads}
+                onClick={clickEmpty}
+              />
               <BuildingLevels
                 levels={levels}
                 explode={explodeStore}
                 onGo={building.onGoLevel}
+                onEmpty={clickEmpty}
                 ghostWalls={showCables}
                 muted={muteBackground}
               />
