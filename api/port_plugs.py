@@ -183,6 +183,30 @@ def choose(accessories, port_type: str, cable_type: str = ""):
                                    a.vendor.lower(), a.name.lower()))
 
 
+#: The plug of a cord by the inlet at its other end: a C14 inlet's cord ends
+#: in a C14 plug, which a C13 outlet takes; a C20 inlet's in a C20, a C19's.
+_OUTLET_OF_INLET = {
+    **{f"iec-60320-c{n}": "iec-60320-c13" for n in (6, 8, 14, 16, 18)},
+    **{f"iec-60320-c{n}": "iec-60320-c19" for n in (20, 22)},
+}
+#: Outlets that take both plugs.
+_COMBINATION_OUTLETS = ("eaton-c39", "hdot-cx")
+
+
+def outlet_plug_type(port_type: str, inlet_type: str) -> str:
+    """The outlet type whose plug a power outlet of ``port_type`` shows. A
+    combination outlet takes C14 and C20 plugs, and some makers' (APC's
+    4-in-1) are recorded as the largest, so the inlet at the cable's other
+    end decides; unknown, a combination outlet shows the C14."""
+    t = (port_type or "").strip().lower()
+    both = t in _COMBINATION_OUTLETS
+    if both or t.startswith("iec-60320-"):
+        got = _OUTLET_OF_INLET.get((inlet_type or "").strip().lower())
+        if got:
+            return got
+    return "iec-60320-c13" if both else port_type
+
+
 # ── pack import ─────────────────────────────────────────────────────────────
 
 def vendor_of(path: str) -> str:
@@ -670,11 +694,19 @@ def _used_ports(kind, qs, cables, items, extra=()):
             "_xconn": Subquery(mine.values("connector")[:1], output_field=text),
         }
     seen = terms.filter(cable__in=cables).order_by("cable_id")
+    far = Value(None, output_field=text)
+    if kind == "power-outlet":
+        # The inlet at the cable's other end (``outlet_plug_type``).
+        far = Subquery(CableTermination.objects.filter(
+            cable__in=cables, power_port__isnull=False,
+            cable__terminations__power_outlet=OuterRef("pk"),
+        ).order_by("cable_id").values("power_port__type")[:1], output_field=text)
     return (qs.filter(used).order_by()
             .annotate(_kind=Value(kind, output_field=text),
                       _ctype=Subquery(seen.values("cable__type")[:1], output_field=text),
                       _color=Subquery(seen.values("cable__color")[:1], output_field=text),
                       _cend=Subquery(seen.values("end")[:1], output_field=text),
+                      _far=far,
                       _cabled=ExpressionWrapper(cabled, output_field=BooleanField()),
                       **rec)
             .values_list(*ROW, *extra))
@@ -702,10 +734,12 @@ def _record(xid, acc, part, serial, conn):
 
 def in_use(wanted: dict, user, tenant) -> dict:
     """``{(device id, kind, component name): (type, cable type, colour,
-    cabled, record, end)}`` for the ports of ``wanted`` (``{device id: _wanted
+    cabled, record, end, inlet)}`` for the ports of ``wanted`` (``{device id: _wanted
     rows}``) the reader may view that are in use: a cable ends on it, it is
     marked connected (``cabled`` either way), or - an interface - it holds a
-    transceiver record the reader may view. ``record`` is ``(accessory type
+    transceiver record the reader may view. ``inlet`` is the type of the
+    power port at the other end of a power outlet's cable, "" else.
+    ``record`` is ``(accessory type
     id, part ID, serial, connector)`` or None; ``end`` is the cable's side
     at the port (``a``/``b``, "" with none). The cable's type, colour and
     side only when the reader may view the cable. One query (UNION ALL over the
@@ -722,10 +756,11 @@ def in_use(wanted: dict, user, tenant) -> dict:
     for kind, dev_ids in sorted(kinds.items()):
         qs = _scoped_ports(kind, user, tenant, superuser).filter(device_id__in=list(dev_ids))
         parts.append(_used_ports(kind, qs, cables, items if kind == "interface" else None,
-                                 extra=("_cend",)))
+                                 extra=("_cend", "_far")))
     return {(str(d), k, n): (t or "", ct or "", col or "", bool(cab),
-                             _record(xid, acc, part, serial, conn), (end or "").lower())
-            for d, k, n, t, ct, col, cab, xid, acc, part, serial, conn, end
+                             _record(xid, acc, part, serial, conn), (end or "").lower(),
+                             far or "")
+            for d, k, n, t, ct, col, cab, xid, acc, part, serial, conn, end, far
             in _union(parts)}
 
 
@@ -928,11 +963,12 @@ def plugs(devices, owners: dict, user, tenant, accessories=None) -> dict[str, li
                     comp, hit = other, used[(key, kind, other)]
             if hit is None:
                 continue
-            ptype, ctype, color, cabled, rec, side = hit
+            ptype, ctype, color, cabled, rec, side, inlet = hit
+            fits = outlet_plug_type(ptype, inlet) if kind == "power-outlet" else ptype
             if rec is None:
-                k = (kind, ptype, ctype, cabled)
+                k = (kind, fits, ctype, cabled)
                 if k not in picks:
-                    picks[k] = stack(accessories, by_id, by_part, kind, ptype, ctype,
+                    picks[k] = stack(accessories, by_id, by_part, kind, fits, ctype,
                                      cabled, None)
                 pair = picks[k]
             else:

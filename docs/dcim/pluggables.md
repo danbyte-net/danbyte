@@ -10,6 +10,8 @@ Pluggables**.
 The transceivers you own, with their serial numbers, are under [Transceivers](inventory.md#transceivers).
 
 The list shows for each part which types of ports it fits, how many part numbers it stands for, and how many ports use it. Blanking panels, cable managers and shelves for racks are here too.
+
+A power outlet shows the plug that matches the inlet at the other end of the cable. A combination outlet, such as C39 or 4-in-1, then shows a C14 or a C20 plug.
 { #the-list }
 
 ## A pluggable's page {#a-pluggables-page}

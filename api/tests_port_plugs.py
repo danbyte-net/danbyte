@@ -279,6 +279,40 @@ def shown(p):
 
 
 class PayloadTests(_Base):
+    def _outlet(self, name, type, inlet=""):
+        """A cabled outlet on the strip, to a port of type ``inlet``."""
+        from .models import PowerOutlet, PowerOutletTemplate, PowerPort
+
+        PowerOutletTemplate.objects.create(device_type=self.dt, name=name, type=type)
+        cable = Cable.objects.create(tenant=self.tenant, type="power")
+        CableTermination.objects.create(cable=cable, end="A", power_outlet=(
+            PowerOutlet.objects.create(device=self.dev, name=name, type=type)))
+        if inlet:
+            CableTermination.objects.create(cable=cable, end="B", power_port=(
+                PowerPort.objects.create(device=self.dev, name=f"To {name}", type=inlet)))
+
+    def test_an_outlets_plug_follows_the_inlet_at_the_other_end(self):
+        c14 = self._acc("IEC-C14", "iec-c14", ["iec-60320-c13"])
+        c20 = self._acc("IEC-C20", "iec-c20", ["iec-60320-c19"])
+        rows = (  # outlet, far inlet, the plug shown
+            ("iec-60320-c13", "iec-60320-c14", c14), ("iec-60320-c19", "iec-60320-c20", c20),
+            # A 4-in-1 outlet recorded as its largest, and a C39.
+            ("iec-60320-c19", "iec-60320-c14", c14), ("eaton-c39", "iec-60320-c20", c20),
+            ("eaton-c39", "iec-60320-c16", c14),
+            # Nothing at the other end: the outlet's own.
+            ("iec-60320-c19", "", c20), ("eaton-c39", "", c14),
+        )
+        names = [f"Out {i}" for i in range(len(rows))]
+        self.dt.model_anchors = {**self.dt.model_anchors,
+                                 "ports": {n: {"node": 40 + i} for i, n in enumerate(names)}}
+        DeviceType.objects.filter(pk=self.dt.pk).update(model_anchors=self.dt.model_anchors)
+        for name, (outlet, inlet, _) in zip(names, rows, strict=True):
+            self._outlet(name, outlet, inlet)
+        got = {p["port"]: p for p in self._plugs()}
+        for name, (outlet, inlet, want) in zip(names, rows, strict=True):
+            self.assertEqual(shown(got[name]), self._url(want), (outlet, inlet))
+            self.assertEqual(got[name]["port_type"], outlet)
+
     def test_free_ports_have_no_plugs(self):
         self.assertEqual(self._plugs(), [])
 

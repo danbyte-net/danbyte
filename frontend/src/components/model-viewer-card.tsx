@@ -311,7 +311,7 @@ function ViewsMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="min-w-32"
+        className="w-auto min-w-32 whitespace-nowrap"
         container={container ?? undefined}
       >
         {views.map((v) => (
