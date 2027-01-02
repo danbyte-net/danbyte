@@ -266,6 +266,7 @@ from .presence_views import (
     presence_list,
 )
 from .rack_kit_views import RackKitViewSet
+from .cable_manager_views import CableManagerViewSet
 from .rack_pathway_views import RackPathwayViewSet
 from .reports.kinds.inventory import inventory_report_file_view, inventory_report_view
 from .reports.kinds.topology import (
@@ -611,6 +612,7 @@ router.register(r"model-packs", ModelPackViewSet, basename="model-pack")
 router.register(r"accessory-types", AccessoryTypeViewSet, basename="accessory-type")
 router.register(r"port-parts", PortPartViewSet, basename="port-part")
 router.register(r"rack-kits", RackKitViewSet, basename="rack-kit")
+router.register(r"cable-managers", CableManagerViewSet, basename="cable-manager")
 router.register(r"rack-pathways", RackPathwayViewSet, basename="rack-pathway")
 router.register(r"cable-ways", CableWayViewSet, basename="cable-way")
 router.register(r"topology-views", TopologyViewViewSet, basename="topology-view")

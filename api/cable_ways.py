@@ -762,9 +762,14 @@ def load_by_pathway(rack, items, cable_ids) -> dict[str, dict]:
     its fill limit."""
     from .models import CableWay
 
+    return loads_of(items, CableWay.objects.filter(
+        rack=rack, state="recorded", cable_id__in=cable_ids).select_related("cable__cable_type"))
+
+
+def loads_of(items, ways) -> dict[str, dict]:
+    """``load_by_pathway`` of the recorded ``ways`` given."""
     through: dict[str, list[float]] = {}
-    for way in (CableWay.objects.filter(rack=rack, state="recorded", cable_id__in=cable_ids)
-                .select_related("cable__cable_type")):
+    for way in ways:
         size = way_diameter_mm(way.cable)
         for pid in {h.get("pathway") for h in way.hops or [] if h.get("pathway")}:
             through.setdefault(pid, []).append(size)

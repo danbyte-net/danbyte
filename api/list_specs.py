@@ -617,6 +617,22 @@ TRAY_TABLE = TableSpec(
 )
 
 
+CABLE_MANAGER_TABLE = TableSpec(
+    facets={
+        "accessory_type": fk("accessory_type", none_label="No model"),
+        "kind": value("manager_kind", labels={"horizontal": "Horizontal", "vertical": "Vertical"}),
+        "site": fk("rack__site", none_label="No site"),
+    },
+    sorts={
+        "rack": nat("rack__name"),
+        "site": nat("rack__site__name"),
+        "units": by("u_from"),
+        "kind": by("manager_kind"),
+        "accessory_type": nat("accessory_type__name"),
+    },
+)
+
+
 CABLE_TABLE = TableSpec(
     facets={
         "cable_type": fk("cable_type", none_label="No cable type"),

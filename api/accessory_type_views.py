@@ -30,7 +30,7 @@ from rest_framework.response import Response
 
 from . import port_plugs as pp
 from .edit_version import EditVersionMixin
-from .models import AccessoryType
+from .models import AccessoryType, RackPathway
 from .pagination import StandardResultsSetPagination
 from .parsers import ObjectJSONParser
 
@@ -41,6 +41,8 @@ REACH_MAX_M = 1_000_000
 
 class AccessoryTypeSerializer(serializers.ModelSerializer):
     model_url = serializers.SerializerMethodField()
+    front_image = serializers.SerializerMethodField(
+        help_text="A rack part's front, as the rack elevation draws it.")
     in_use = serializers.SerializerMethodField()
     hand_edited = serializers.ListField(child=serializers.CharField(), required=False)
     cable = serializers.JSONField(required=False, allow_null=True)
@@ -51,9 +53,9 @@ class AccessoryTypeSerializer(serializers.ModelSerializer):
         model = AccessoryType
         fields = ["id", "vendor", "name", "kind", "connector", "fits", "parts", "standard",
                   "wavelength_nm", "reach_m", "cable", "u_height", "pathway", "model_url",
-                  "pack_import", "hand_edited", "in_use", "created_at", "updated_at"]
+                  "front_image", "pack_import", "hand_edited", "in_use", "created_at", "updated_at"]
         read_only_fields = ["id", "vendor", "name", "kind", "connector", "u_height", "pathway",
-                            "model_url",
+                            "model_url", "front_image",
                             "pack_import", "in_use", "created_at", "updated_at"]
         extra_kwargs = {
             "wavelength_nm": {"min_value": 1, "max_value": 100_000},
@@ -67,6 +69,9 @@ class AccessoryTypeSerializer(serializers.ModelSerializer):
         if not obj.model_3d:
             return None
         return f"/api/accessory-types/{obj.pk}/model/?v={version_of(obj.model_3d)}"
+
+    def get_front_image(self, obj) -> str | None:
+        return obj.front_image.url if obj.front_image else None
 
     def get_in_use(self, obj) -> int | None:
         counts = self.context.get("counts")
@@ -204,7 +209,8 @@ class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
         """The tenant's parts. Filters: ``kind``, ``connector``, ``fits`` (a
         port type slug), ``pack`` (a pack name), ``in_use`` (true / false),
         ``search`` (name, vendor, standard or a part number). Each row's
-        ``in_use`` counts the ports and spare records that show it."""
+        ``in_use`` counts the ports and spare records that show it, or for a
+        rack part its places in racks and rack types."""
         from django.db.models import Q, TextField
         from django.db.models.functions import Cast
 
@@ -222,7 +228,8 @@ class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
             qs = qs.annotate(_parts=Cast("parts", TextField())).filter(
                 Q(name__icontains=s) | Q(vendor__icontains=s) | Q(_parts__icontains=s)
                 | Q(standard__icontains=s))
-        counts = pp.usage_counts(request.user, self._tenant())
+        counts = {**pp.usage_counts(request.user, self._tenant()),
+                  **pp.rack_counts(request.user, self._tenant())}
         used = p.get("in_use")
         if used in ("true", "false"):
             ids = [k for k, n in counts.items() if n]
@@ -235,7 +242,8 @@ class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
 
     def _detail(self, request, obj):
         _s, _c, items = pp._readable(request.user, obj.tenant)
-        counts = {str(obj.pk): len(pp.usage(obj, request.user, obj.tenant))}
+        counts = (pp.rack_counts(request.user, obj.tenant) if obj.kind in pp.RACK_KINDS
+                  else {str(obj.pk): len(pp.usage(obj, request.user, obj.tenant))})
         data = AccessoryTypeSerializer(obj, context={"request": request,
                                                      "counts": counts}).data
         cord = None
@@ -275,11 +283,12 @@ class AccessoryTypeViewSet(EditVersionMixin, viewsets.GenericViewSet):
         return self.partial_update(request, pk)
 
     def destroy(self, request, pk=None):
-        """Delete a part nothing uses: no record names it, and no port
-        shows it (as anyone sees them)."""
+        """Delete a part nothing uses: no record names it, no port shows it
+        and it is in no rack (as anyone sees them)."""
         obj = self._get(pk)
         self._need("delete")
-        if obj.inventory_items.exists() or pp.usage(obj, _EVERYONE, obj.tenant):
+        if obj.inventory_items.exists() or pp.usage(obj, _EVERYONE, obj.tenant) \
+                or RackPathway.objects.filter(accessory_type=obj).exclude(hidden=True).exists():
             return Response({"detail": f"{obj.name} is in use - it can't be deleted."},
                             status=status.HTTP_409_CONFLICT)
         files = [f for f in (obj.model_3d, obj.front_image, obj.rear_image) if f]
