@@ -164949,6 +164949,12 @@ components:
           - $ref: '#/components/schemas/Frame9d6Enum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres.
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -165169,6 +165175,13 @@ components:
           type: string
         frame:
           $ref: '#/components/schemas/Frame9d6Enum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres (blank =
+            the kit's).
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -165199,6 +165212,9 @@ components:
         blanking_fill:
           type: boolean
           description: Draw blanking panels in empty units (3D only, never counted).
+        rail_limits:
+          description: 'How far the rails can be moved: front_min, front_max, depth_min,
+            depth_max.'
         tag_ids:
           type: array
           items:
@@ -174534,6 +174550,12 @@ components:
           - $ref: '#/components/schemas/Frame9d6Enum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres.
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -175274,6 +175296,12 @@ components:
           - $ref: '#/components/schemas/Frame9d6Enum'
           - $ref: '#/components/schemas/BlankEnum'
           - $ref: '#/components/schemas/NullEnum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres.
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -175578,6 +175606,13 @@ components:
           type: string
         frame:
           $ref: '#/components/schemas/Frame9d6Enum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres (blank =
+            the kit's).
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -175606,6 +175641,9 @@ components:
         blanking_fill:
           type: boolean
           description: Draw blanking panels in empty units (3D only, never counted).
+        rail_limits:
+          description: 'How far the rails can be moved: front_min, front_max, depth_min,
+            depth_max.'
         accessories:
           type: array
           items:
@@ -175840,6 +175878,13 @@ components:
           description: Heat the cooling of this model removes, in watts.
         frame:
           $ref: '#/components/schemas/Frame9d6Enum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres (blank =
+            the kit's).
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -175868,6 +175913,9 @@ components:
         blanking_fill:
           type: boolean
           description: Draw blanking panels in empty units (3D only, never counted).
+        rail_limits:
+          description: 'How far the rails can be moved: front_min, front_max, depth_min,
+            depth_max.'
       required:
       - id
       - kit
@@ -175957,6 +176005,13 @@ components:
           description: Heat the cooling of this model removes, in watts.
         frame:
           $ref: '#/components/schemas/Frame9d6Enum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres (blank =
+            the kit's).
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -175982,6 +176037,9 @@ components:
         blanking_fill:
           type: boolean
           description: Draw blanking panels in empty units (3D only, never counted).
+        rail_limits:
+          description: 'How far the rails can be moved: front_min, front_max, depth_min,
+            depth_max.'
       required:
       - name
     RackTypeRequest:
@@ -176073,6 +176131,13 @@ components:
           type: string
         frame:
           $ref: '#/components/schemas/Frame9d6Enum'
+        rail_front_mm:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          nullable: true
+          description: Front of the rack to the front rail in millimetres (blank =
+            the kit's).
         rail_depth_mm:
           type: integer
           maximum: 2000
@@ -176103,6 +176168,9 @@ components:
         blanking_fill:
           type: boolean
           description: Draw blanking panels in empty units (3D only, never counted).
+        rail_limits:
+          description: 'How far the rails can be moved: front_min, front_max, depth_min,
+            depth_max.'
         tag_ids:
           type: array
           items:
