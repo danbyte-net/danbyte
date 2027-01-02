@@ -121,6 +121,20 @@ With **Ports** on, you can click and right-click ports as on the [device's panel
 **3D** opens the cabinet with its door open. **Close door** closes it. A device has its 3D model, or a box with its photo.
 { #the-plate-in-3d }
 
+### Cables in 3D {#cables-in-3d}
+
+The open cabinet shows the cables of its devices. They follow the wiring ducts, or the gaps between the rails where there is no duct. A cable to another place leaves through the nearest cable hole. Without holes it leaves through the top.
+
+Click a cable to light it and see its ends. Under **Display**:
+
+| | |
+|---|---|
+| **Cables** (++k++) | Shows or hides the cables |
+| **Lids** (++l++) | Shows or hides the lids of the wiring ducts. Off shows the cables inside them |
+| **Pluggables**, **Port labels** | The plugs in the ports, and the names of the ports |
+
+The keys work while the pointer is over the picture.
+
 ### Export {#export}
 
 **Export** saves the plate as **PNG**, **SVG** or **PDF…**, or opens it to print. Print it at **Actual size**. **Render** has no drawing for paper, so the PDF and SVG have the photos.

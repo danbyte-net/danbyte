@@ -1,14 +1,21 @@
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useContext, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { Camera, DoorClosed, DoorOpen } from "lucide-react"
 import * as THREE from "three"
 
 import type { Cabinet, ImagePortMarker } from "@/lib/api"
+import { CableWayStore } from "@/lib/cable-way-store"
+import { useCableWaysMode } from "@/lib/cable-ways-pref"
+import { CablesOffContext } from "@/lib/cables-off"
+import { CordEndStore } from "@/lib/cord-run"
 import { legendIsEmpty } from "@/lib/faceplate-colors"
+import { setLidsShown, useLidsShown, useViewKey } from "@/lib/lids-pref"
 import { usePortLabelsShown } from "@/lib/port-labels-pref"
 import { useMe } from "@/lib/use-me"
+import { PickedWayCard } from "@/components/cable-way-pick-card"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import { PortsToggle } from "@/components/ports-toggle"
+import { CabinetDisplayMenu } from "@/components/rack-display-menu"
 import { ViewButtons } from "@/components/view-buttons"
 import { BarButton } from "@/components/map-toolbar"
 import { useLegendCollector } from "@/components/speed-scale"
@@ -24,7 +31,17 @@ import {
   deviceHoverKey,
   portHoverKey,
 } from "@/components/floorplan3d/cabinet-hud"
+import { useCabinetCables } from "@/components/floorplan3d/cabinet-cables-3d"
 import { CabinetMesh } from "@/components/floorplan3d/cabinet-mesh"
+import { CableWaysContext } from "@/components/floorplan3d/cable-ways-3d"
+import type { CableWaysScene } from "@/components/floorplan3d/cable-ways-3d"
+import { CableStores } from "@/components/floorplan3d/natural-cables"
+import {
+  TraceControls,
+  TraceHighlight,
+  TraceHopLabel,
+} from "@/components/floorplan3d/trace-highlight"
+import { TraceStore } from "@/components/floorplan3d/trace-store"
 import { CARD_PLACE, useCardPlace } from "@/components/floorplan3d/hud-cards"
 import type { FlyToRequest } from "@/components/floorplan3d/camera-rig"
 import { useEscapeLadder } from "@/components/floorplan3d/escape"
@@ -63,25 +80,44 @@ type Picked = {
  * the ports marked on the photos coloured by their state, as in the room.
  * Drag turns it, the wheel zooms; Front and Rear look straight at either
  * side, and a double-click on it is Front. Hover a device or a port for its
- * card, click it to keep the card with the way to its page. The key to the
+ * card, click it to keep the card with the way to its page. Its cables run
+ * through the wiring ducts; a click on one lights it. The key to the
  * ports' colours sits under the view. PNG saves the view.
  *
  * Lazy: the 3D stack stays in its own chunk, loaded when 3D is picked.
  * `lead` is the 2D | 3D switch, first on the toolbar as on the 2D plate's.
  */
-export default function CabinetScene({
-  cabinet,
-  lead,
-  only,
-  doorless = false,
-}: {
+export default function CabinetScene(props: CabinetSceneProps) {
+  const [ways] = useState<CableWaysScene>(() => ({
+    store: new CableWayStore(),
+    cords: new CordEndStore(),
+    tails: true,
+    trace: new TraceStore(),
+  }))
+  return (
+    <CableStores ways={ways} fade={false}>
+      <CabinetView {...props} />
+    </CableStores>
+  )
+}
+
+interface CabinetSceneProps {
   cabinet: Cabinet
   lead?: ReactNode
   /** Draw only these devices - a PLC station's modules (#570). */
   only?: ReadonlySet<string>
   /** No door: a station's 3D view shows its modules as they hang. */
   doorless?: boolean
-}) {
+}
+
+const NO_WAYS: never[] = []
+
+function CabinetView({
+  cabinet,
+  lead,
+  only,
+  doorless = false,
+}: CabinetSceneProps) {
   const supported = useMemo(webglSupported, [])
   const quality = useMemo(storedRenderQuality, [])
   const solo = useMemo(() => sceneCabinetOf(cabinet), [cabinet])
@@ -142,20 +178,57 @@ export default function CabinetScene({
   const invalidateRef = useRef<(() => void) | null>(null)
   const captureRef = useRef<StageCapture | null>(null)
 
+  // Its cables: a station's view has none.
+  const ways = useContext(CableWaysContext)!
+  const [cables, setCables] = useState(true)
+  const waysMode = useCableWaysMode()
+  const lidsShown = useLidsShown(cables ? waysMode : "hide")
+  const paths = useCabinetCables(cabinet.id, supported && !only).data?.cables
+  const links = useMemo(
+    () =>
+      new Map(
+        (paths ?? []).map((c) => [
+          c.id,
+          {
+            cable_id: c.id,
+            label: c.label,
+            ends: c.ends.map((e) => ({
+              end: e.end,
+              port: e.hidden
+                ? "Hidden"
+                : [e.device_name, e.port].filter(Boolean).join(" · "),
+            })),
+          },
+        ])
+      ),
+    [paths]
+  )
+
   const [view] = useState(() => new ViewControl())
+  useViewKey(
+    "l",
+    () => setLidsShown(!lidsShown),
+    () => view.over
+  )
+  useViewKey(
+    "k",
+    () => setCables(!cables),
+    () => view.over && !only
+  )
   const openPartMenu = (at: PartMarkerAt) => {
     view.claim(true)
     setPartMenu(at)
   }
+  const clearMarks = () => {
+    const marked = !!picked || !!ways.store.selected
+    setPicked(null)
+    ways.store.select(null)
+    return marked
+  }
   useEscapeLadder(
-    {
-      clear: () => {
-        setPicked(null)
-        return !!picked
-      },
-    },
+    { clear: clearMarks },
     view,
-    !!picked
+    !!picked || !!ways.store.selected
   )
 
   const look = (v: ObjectView) => {
@@ -182,7 +255,7 @@ export default function CabinetScene({
               <BarButton
                 onClick={() => {
                   // A shut door hides what was picked inside: let go of it.
-                  if (doorOpen) setPicked(null)
+                  if (doorOpen) clearMarks()
                   setDoorOpen(!doorOpen)
                 }}
               >
@@ -195,6 +268,9 @@ export default function CabinetScene({
               <BarButton onClick={() => look("rear")}>Rear</BarButton>
             </div>
             <PortsToggle />
+            {!only && (
+              <CabinetDisplayMenu cables={cables} onCables={setCables} />
+            )}
             <BarButton
               onClick={() =>
                 downloadStagePng(captureRef.current, `${cabinet.name}-3d.png`)
@@ -226,63 +302,69 @@ export default function CabinetScene({
               stamp={`${doorOpen}|${picked?.deviceId}|${picked?.port?.marker}`}
               invalidateRef={invalidateRef}
               captureRef={captureRef}
-              onPointerMissed={() => setPicked(null)}
+              onPointerMissed={clearMarks}
             >
-              <CabinetMesh
-                plan={SOLO_PLAN}
-                tile={tile}
-                selected={false}
-                nameplate={false}
-                doorOpen={doorOpen || doorless}
-                doorless={doorless}
-                only={only}
-                selectedDeviceId={picked?.deviceId ?? null}
-                selectedPort={
-                  picked?.port
-                    ? { deviceId: picked.deviceId, marker: picked.port.marker }
-                    : null
-                }
-                markReserved
-                portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
-                portLabelColor={faceplatePortLabelColor}
-                onSelect={() => setPicked(null)}
-                onFlyTo={() => look("front")}
-                onSelectDevice={(_, deviceId) => setPicked({ deviceId })}
-                onHoverDevice={hoverDevice}
-                onSelectPort={(_, deviceId, marker) =>
-                  setPicked({
-                    deviceId,
-                    port: { marker: marker.name, kind: marker.kind },
-                  })
-                }
-                onSelectModelPort={(_, deviceId, pk) =>
-                  setPicked({
-                    deviceId,
-                    port: {
-                      marker: pk.port.marker,
-                      kind: pk.port.kind ?? "interface",
-                      side: "model",
-                    },
-                  })
-                }
-                onHoverPort={hoverPort}
-                onLegend={onLegend}
-                onDeviceMenu={(dev, target, at) => {
-                  setPartMenu(null)
-                  view.claim(deviceMenus.open(dev, target, at))
-                }}
-                onPortMenu={
-                  canSetStatus
-                    ? (_, deviceId, marker, at) =>
-                        openPartMenu({
-                          ...at,
-                          deviceId,
-                          marker: marker.name,
-                          side: "front",
-                        })
-                    : undefined
-                }
-              />
+              <CablesOffContext.Provider value={!cables}>
+                <CabinetMesh
+                  plan={SOLO_PLAN}
+                  tile={tile}
+                  selected={false}
+                  nameplate={false}
+                  doorOpen={doorOpen || doorless}
+                  doorless={doorless}
+                  only={only}
+                  selectedDeviceId={picked?.deviceId ?? null}
+                  selectedPort={
+                    picked?.port
+                      ? {
+                          deviceId: picked.deviceId,
+                          marker: picked.port.marker,
+                        }
+                      : null
+                  }
+                  markReserved
+                  portLabelSource={portLabelsShown ? faceplatePortLabels : ""}
+                  portLabelColor={faceplatePortLabelColor}
+                  onSelect={clearMarks}
+                  onFlyTo={() => look("front")}
+                  onSelectDevice={(_, deviceId) => setPicked({ deviceId })}
+                  onHoverDevice={hoverDevice}
+                  onSelectPort={(_, deviceId, marker) =>
+                    setPicked({
+                      deviceId,
+                      port: { marker: marker.name, kind: marker.kind },
+                    })
+                  }
+                  onSelectModelPort={(_, deviceId, pk) =>
+                    setPicked({
+                      deviceId,
+                      port: {
+                        marker: pk.port.marker,
+                        kind: pk.port.kind ?? "interface",
+                        side: "model",
+                      },
+                    })
+                  }
+                  onHoverPort={hoverPort}
+                  onLegend={onLegend}
+                  onDeviceMenu={(dev, target, at) => {
+                    setPartMenu(null)
+                    view.claim(deviceMenus.open(dev, target, at))
+                  }}
+                  onPortMenu={
+                    canSetStatus
+                      ? (_, deviceId, marker, at) =>
+                          openPartMenu({
+                            ...at,
+                            deviceId,
+                            marker: marker.name,
+                            side: "front",
+                          })
+                      : undefined
+                  }
+                />
+              </CablesOffContext.Provider>
+              <TraceHighlight />
               <ShadowFloor size={size * 6} />
             </Stage>
             <ViewButtons onReset={() => look("angle")} besideBar />
@@ -319,6 +401,18 @@ export default function CabinetScene({
                   className={CARD_PLACE[card.place]}
                 />
               ))}
+            <PickedWayCard
+              store={ways.store}
+              ways={NO_WAYS}
+              links={links}
+              className="right-2 bottom-2"
+              trace={
+                <>
+                  <TraceControls store={ways.trace} className="mt-1.5" />
+                  <TraceHopLabel store={ways.trace} />
+                </>
+              }
+            />
             <ViewMenu view={view}>
               <PartMarkerMenu
                 menu={partMenu}
