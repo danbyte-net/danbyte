@@ -96,6 +96,7 @@ export const PLAN_CAPABLE: ReadonlySet<string> = new Set([
   "api.location",
   "api.locationtype",
   "api.areatype",
+  "api.buildingmaterial",
   "api.sensitivitylabel",
   "api.macaddress",
   "api.manufacturer",

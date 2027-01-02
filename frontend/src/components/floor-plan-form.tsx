@@ -17,6 +17,7 @@ import type {
 import {
   FormCombobox,
   FormFooter,
+  FormColor,
   FormSection,
   FormText,
   FormTextarea,
@@ -24,6 +25,7 @@ import {
 } from "@/components/forms"
 import { useOpened } from "@/lib/edit-conflict"
 import { useSaveObject } from "@/lib/save-object"
+import { MaterialSelect } from "@/components/material-select"
 
 export interface FloorPlanFormProps {
   plan?: FloorPlan
@@ -60,6 +62,17 @@ export function FloorPlanForm({
   const [gridHeight, setGridHeight] = useState(String(plan?.grid_height ?? 16))
   const [cellMm, setCellMm] = useState(String(plan?.cell_mm ?? 600))
   const [ceilingMm, setCeilingMm] = useState(String(plan?.ceiling_mm ?? 3000))
+  const [slabMm, setSlabMm] = useState(
+    plan?.slab_mm == null ? "" : String(plan.slab_mm)
+  )
+  const [wallMaterial, setWallMaterial] = useState(plan?.wall_material ?? null)
+  const [ceilingMaterial, setCeilingMaterial] = useState(
+    plan?.ceiling_material ?? null
+  )
+  const [ceilingColor, setCeilingColor] = useState(plan?.ceiling_color ?? "")
+  const [ceilingThickness, setCeilingThickness] = useState(
+    plan?.ceiling_thickness_mm == null ? "" : String(plan.ceiling_thickness_mm)
+  )
   const [description, setDescription] = useState(plan?.description ?? "")
 
   const sites = useSiteOptions()
@@ -103,6 +116,13 @@ export function FloorPlanForm({
       20000,
       Math.max(1000, parseInt(ceilingMm, 10) || 3000)
     ),
+    ...(slabMm.trim() ? { slab_mm: Number(slabMm) } : {}),
+    wall_material_id: wallMaterial?.id ?? null,
+    ceiling_material_id: ceilingMaterial?.id ?? null,
+    ceiling_color: ceilingColor,
+    ceiling_thickness_mm: ceilingThickness.trim()
+      ? Number(ceilingThickness)
+      : null,
     description,
   })
 
@@ -232,6 +252,57 @@ export function FloorPlanForm({
             value={ceilingMm}
             onChange={setCeilingMm}
             error={fieldErrors.ceiling_mm}
+          />
+        </div>
+      </FormSection>
+
+      <FormSection title="Walls and ceiling" card>
+        <div className="grid gap-3 @md:grid-cols-2">
+          <MaterialSelect
+            label="Wall material"
+            info="For every wall without a material of its own."
+            value={wallMaterial}
+            onChange={setWallMaterial}
+            noneLabel="None"
+            error={fieldErrors.wall_material_id}
+          />
+          <FormText
+            label="Floor slab (mm)"
+            info="The thickness of the floor itself, under the raised floor."
+            type="number"
+            min={0}
+            max={5000}
+            value={slabMm}
+            onChange={setSlabMm}
+            error={fieldErrors.slab_mm}
+          />
+          <MaterialSelect
+            label="Ceiling material"
+            value={ceilingMaterial}
+            onChange={setCeilingMaterial}
+            noneLabel="None"
+            error={fieldErrors.ceiling_material_id}
+          />
+          <FormText
+            label="Ceiling thickness (mm)"
+            info="Measured up from the ceiling height."
+            type="number"
+            min={5}
+            max={5000}
+            value={ceilingThickness}
+            onChange={setCeilingThickness}
+            placeholder={
+              ceilingMaterial?.thickness_mm != null
+                ? String(ceilingMaterial.thickness_mm)
+                : undefined
+            }
+            error={fieldErrors.ceiling_thickness_mm}
+          />
+          <FormColor
+            label="Ceiling color"
+            value={ceilingColor}
+            onChange={setCeilingColor}
+            error={fieldErrors.ceiling_color}
           />
         </div>
       </FormSection>

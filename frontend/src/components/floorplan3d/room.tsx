@@ -7,6 +7,9 @@ import { mutesBasemap, muteRgb } from "@/components/floorplan/background-look"
 import { mixHex } from "../floorplan/shapes"
 import { outlineContains } from "../floorplan/raised-floor-shape"
 import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
+import { materialColor } from "@/lib/building-materials"
+import { slabOutline } from "./building-math"
+import { ceilingGeometry, surfaceMaterial } from "./building-material"
 import { openedFloor, slabOpenings, tileMaterial } from "./floor-tiles"
 import { gridFade, roomLook } from "./room-look"
 
@@ -248,21 +251,47 @@ export function Room({
         // the key light sits above it, so the underside gets ambient only -
         // at near-black (#1c1c1f) it was indistinguishable from the empty
         // background and read as "the ceiling toggle does nothing".
-        <mesh
-          rotation={[Math.PI / 2, 0, 0]}
-          position={[w / 2, mm(plan.ceiling_mm), d / 2]}
-          raycast={() => null}
-        >
-          <planeGeometry args={[w, d]} />
-          <meshStandardMaterial
-            color="#4b4b52"
-            roughness={0.95}
-            emissive="#4b4b52"
-            emissiveIntensity={0.12}
-          />
-        </mesh>
+        <Ceiling scene={scene} />
       )}
     </group>
+  )
+}
+
+/** A ceiling with no material or color. */
+const CEILING_COLOR = "#4b4b52"
+
+/** The ceiling over the building's outline, as thick as it is set. */
+function Ceiling({ scene }: { scene: ScenePayload }) {
+  const { plan } = scene
+  const of = plan.ceiling_material ?? null
+  const thick = mm(plan.ceiling_thickness_mm ?? of?.thickness_mm ?? 0)
+  const geometry = useMemo(
+    () =>
+      ceilingGeometry(
+        slabOutline(scene.walls, plan).map(([x, y]) => cellToWorld(plan, x, y)),
+        thick
+      ),
+    [plan, scene.walls, thick]
+  )
+  const set = materialColor(plan.ceiling_color, of)
+  const material = useMemo(
+    () =>
+      surfaceMaterial(
+        of?.texture ?? "plain",
+        set ?? CEILING_COLOR,
+        set ? 0.35 : 0.12
+      ),
+    [of?.texture, set]
+  )
+  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => () => material.dispose(), [material])
+  return (
+    <mesh
+      geometry={geometry}
+      material={material}
+      position={[0, mm(plan.ceiling_mm), 0]}
+      raycast={() => null}
+    />
   )
 }
 

@@ -68,7 +68,7 @@ OPEN: frozenset[str] = frozenset("""
 accessorytype aggregate alertrule antenna antennatemplate application applicationflow
 applicationflowrequirement applicationgroup applicationgroupassignment areatype asn aspathlist
 aspathlistrule auxport auxporttemplate bfdprofile bgpaddressfamily bgpinstance bgpneighboraf
-bgppeergroup bgpsession blueprint blueprintdeployment board cabinet cabinetrole cabinettype
+bgppeergroup bgpsession blueprint blueprintdeployment board buildingmaterial cabinet cabinetrole cabinettype
 cable cableroute cabletype cableway catalystchange catalystlink certificate certificateassignment
 certificatebinding changelogentry checkassignment circuit circuittermination circuittype cluster
 clustergroup clustertype community communitylist communitylistrule compliancerule configbundle

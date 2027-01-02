@@ -135,6 +135,7 @@ const draftWall = (w: WallRow, base: SceneWall | undefined): SceneWall => {
     points: w.points,
     height_mm: w.height_mm,
     thickness_mm: w.thickness_mm ?? null,
+    material: w.material ?? null,
     color: w.color,
     openings: w.openings,
     exterior: w.exterior ?? false,
@@ -211,13 +212,16 @@ export function sceneDrafter() {
   return (
     saved: ScenePayload,
     tiles: readonly FloorPlanTile[],
-    structure: readonly StructShape[]
+    structure: readonly StructShape[],
+    /** The draft's walls as drawn (`drawnWalls`), the same ones until they
+     * change. */
+    walls?: readonly WallRow[]
   ): ScenePayload => {
     const s = structureLists(structure)
     const next = {
       tiles: list("tiles", tiles, saved.tiles, draftTile),
       trays: list("trays", s.trays, saved.trays, draftTray),
-      walls: list("walls", s.walls, saved.walls ?? NONE, draftWall),
+      walls: list("walls", walls ?? s.walls, saved.walls ?? NONE, draftWall),
       raised_floors: list(
         "raised",
         s.raised,

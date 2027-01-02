@@ -58,6 +58,7 @@ AUDITED_MODELS = [
     "api.Location",
     "api.LocationType",
     "api.AreaType",
+    "api.BuildingMaterial",
     "api.Room",
     "api.ConfigContext",
     "api.ExportTemplate",

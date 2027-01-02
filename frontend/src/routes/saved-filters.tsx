@@ -119,6 +119,11 @@ const LISTS: Record<
     to: "/area-types",
     api: "/api/area-types/",
   },
+  buildingmaterial: {
+    label: "Building materials",
+    to: "/building-materials",
+    api: "/api/building-materials/",
+  },
   sensitivitylabel: {
     label: "Sensitivity labels",
     to: "/sensitivity-labels",

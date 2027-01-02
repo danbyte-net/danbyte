@@ -56,6 +56,7 @@ import {
   KeyRound,
   Landmark,
   LandPlot,
+  BrickWall,
   Layers,
   Layers3,
   LayoutDashboard,
@@ -567,6 +568,12 @@ export const sections: NavSection[] = [
             url: "/area-types",
             icon: LandPlot,
             objectType: "areatype",
+          },
+          {
+            title: "Building materials",
+            url: "/building-materials",
+            icon: BrickWall,
+            objectType: "buildingmaterial",
           },
           {
             title: "Rooms",

@@ -3241,7 +3241,11 @@ export function FloorCanvas({
             return (
               <WallShape
                 key={w.id}
-                wall={shownRow(w)}
+                wall={{
+                  ...shownRow(w),
+                  material: w.material,
+                  thickness_mm: w.thickness_mm,
+                }}
                 cellMM={plan.cell_mm}
                 selected={w.id === selectedWallId || !!structSel?.has(w.id)}
                 interactive={live}

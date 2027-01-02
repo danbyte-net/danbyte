@@ -23,6 +23,7 @@ import { Route as AutomationTargetsRouteImport } from './routes/automation-targe
 import { Route as BfdProfilesRouteImport } from './routes/bfd-profiles'
 import { Route as BgpPeerGroupsRouteImport } from './routes/bgp-peer-groups'
 import { Route as BgpSessionsRouteImport } from './routes/bgp-sessions'
+import { Route as BuildingMaterialsRouteImport } from './routes/building-materials'
 import { Route as CablesRouteImport } from './routes/cables'
 import { Route as ChangeLogRouteImport } from './routes/change-log'
 import { Route as CircuitTypesRouteImport } from './routes/circuit-types'
@@ -169,6 +170,9 @@ import { Route as BlueprintDeploymentsIdRouteImport } from './routes/blueprint-d
 import { Route as BlueprintsIndexRouteImport } from './routes/blueprints.index'
 import { Route as BlueprintsIdRouteImport } from './routes/blueprints.$id'
 import { Route as BlueprintsNewRouteImport } from './routes/blueprints.new'
+import { Route as BuildingMaterialsIndexRouteImport } from './routes/building-materials.index'
+import { Route as BuildingMaterialsIdRouteImport } from './routes/building-materials.$id'
+import { Route as BuildingMaterialsNewRouteImport } from './routes/building-materials.new'
 import { Route as CabinetRolesIndexRouteImport } from './routes/cabinet-roles.index'
 import { Route as CabinetRolesIdRouteImport } from './routes/cabinet-roles.$id'
 import { Route as CabinetRolesNewRouteImport } from './routes/cabinet-roles.new'
@@ -591,6 +595,7 @@ import { Route as BfdProfilesIdEditRouteImport } from './routes/bfd-profiles.$id
 import { Route as BgpPeerGroupsIdEditRouteImport } from './routes/bgp-peer-groups.$id_.edit'
 import { Route as BgpSessionsIdEditRouteImport } from './routes/bgp-sessions.$id_.edit'
 import { Route as BlueprintsIdEditRouteImport } from './routes/blueprints.$id_.edit'
+import { Route as BuildingMaterialsIdEditRouteImport } from './routes/building-materials.$id_.edit'
 import { Route as CabinetRolesIdEditRouteImport } from './routes/cabinet-roles.$id_.edit'
 import { Route as CabinetTypesIdEditRouteImport } from './routes/cabinet-types.$id_.edit'
 import { Route as CabinetsIdEditRouteImport } from './routes/cabinets.$id_.edit'
@@ -787,6 +792,11 @@ const BgpPeerGroupsRoute = BgpPeerGroupsRouteImport.update({
 const BgpSessionsRoute = BgpSessionsRouteImport.update({
   id: '/bgp-sessions',
   path: '/bgp-sessions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BuildingMaterialsRoute = BuildingMaterialsRouteImport.update({
+  id: '/building-materials',
+  path: '/building-materials',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CablesRoute = CablesRouteImport.update({
@@ -1519,6 +1529,21 @@ const BlueprintsNewRoute = BlueprintsNewRouteImport.update({
   id: '/blueprints/new',
   path: '/blueprints/new',
   getParentRoute: () => rootRouteImport,
+} as any)
+const BuildingMaterialsIndexRoute = BuildingMaterialsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => BuildingMaterialsRoute,
+} as any)
+const BuildingMaterialsIdRoute = BuildingMaterialsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => BuildingMaterialsRoute,
+} as any)
+const BuildingMaterialsNewRoute = BuildingMaterialsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => BuildingMaterialsRoute,
 } as any)
 const CabinetRolesIndexRoute = CabinetRolesIndexRouteImport.update({
   id: '/cabinet-roles/',
@@ -3633,6 +3658,11 @@ const BlueprintsIdEditRoute = BlueprintsIdEditRouteImport.update({
   path: '/blueprints/$id/edit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BuildingMaterialsIdEditRoute = BuildingMaterialsIdEditRouteImport.update({
+  id: '/$id_/edit',
+  path: '/$id/edit',
+  getParentRoute: () => BuildingMaterialsRoute,
+} as any)
 const CabinetRolesIdEditRoute = CabinetRolesIdEditRouteImport.update({
   id: '/cabinet-roles/$id_/edit',
   path: '/cabinet-roles/$id/edit',
@@ -4292,6 +4322,7 @@ export interface FileRoutesByFullPath {
   '/bfd-profiles': typeof BfdProfilesRouteWithChildren
   '/bgp-peer-groups': typeof BgpPeerGroupsRouteWithChildren
   '/bgp-sessions': typeof BgpSessionsRouteWithChildren
+  '/building-materials': typeof BuildingMaterialsRouteWithChildren
   '/cables': typeof CablesRouteWithChildren
   '/change-log': typeof ChangeLogRoute
   '/circuit-types': typeof CircuitTypesRouteWithChildren
@@ -4425,6 +4456,8 @@ export interface FileRoutesByFullPath {
   '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
   '/blueprints/$id': typeof BlueprintsIdRoute
   '/blueprints/new': typeof BlueprintsNewRoute
+  '/building-materials/$id': typeof BuildingMaterialsIdRoute
+  '/building-materials/new': typeof BuildingMaterialsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -4712,6 +4745,7 @@ export interface FileRoutesByFullPath {
   '/bgp-sessions/': typeof BgpSessionsIndexRoute
   '/blueprint-deployments/': typeof BlueprintDeploymentsIndexRoute
   '/blueprints/': typeof BlueprintsIndexRoute
+  '/building-materials/': typeof BuildingMaterialsIndexRoute
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
@@ -4860,6 +4894,7 @@ export interface FileRoutesByFullPath {
   '/bgp-peer-groups/$id/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id/edit': typeof BgpSessionsIdEditRoute
   '/blueprints/$id/edit': typeof BlueprintsIdEditRoute
+  '/building-materials/$id/edit': typeof BuildingMaterialsIdEditRoute
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
@@ -5049,6 +5084,8 @@ export interface FileRoutesByTo {
   '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
   '/blueprints/$id': typeof BlueprintsIdRoute
   '/blueprints/new': typeof BlueprintsNewRoute
+  '/building-materials/$id': typeof BuildingMaterialsIdRoute
+  '/building-materials/new': typeof BuildingMaterialsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -5336,6 +5373,7 @@ export interface FileRoutesByTo {
   '/bgp-sessions': typeof BgpSessionsIndexRoute
   '/blueprint-deployments': typeof BlueprintDeploymentsIndexRoute
   '/blueprints': typeof BlueprintsIndexRoute
+  '/building-materials': typeof BuildingMaterialsIndexRoute
   '/cabinet-roles': typeof CabinetRolesIndexRoute
   '/cabinet-types': typeof CabinetTypesIndexRoute
   '/cabinets': typeof CabinetsIndexRoute
@@ -5484,6 +5522,7 @@ export interface FileRoutesByTo {
   '/bgp-peer-groups/$id/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id/edit': typeof BgpSessionsIdEditRoute
   '/blueprints/$id/edit': typeof BlueprintsIdEditRoute
+  '/building-materials/$id/edit': typeof BuildingMaterialsIdEditRoute
   '/cabinet-roles/$id/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id/edit': typeof CabinetsIdEditRoute
@@ -5628,6 +5667,7 @@ export interface FileRoutesById {
   '/bfd-profiles': typeof BfdProfilesRouteWithChildren
   '/bgp-peer-groups': typeof BgpPeerGroupsRouteWithChildren
   '/bgp-sessions': typeof BgpSessionsRouteWithChildren
+  '/building-materials': typeof BuildingMaterialsRouteWithChildren
   '/cables': typeof CablesRouteWithChildren
   '/change-log': typeof ChangeLogRoute
   '/circuit-types': typeof CircuitTypesRouteWithChildren
@@ -5761,6 +5801,8 @@ export interface FileRoutesById {
   '/blueprint-deployments/$id': typeof BlueprintDeploymentsIdRoute
   '/blueprints/$id': typeof BlueprintsIdRoute
   '/blueprints/new': typeof BlueprintsNewRoute
+  '/building-materials/$id': typeof BuildingMaterialsIdRoute
+  '/building-materials/new': typeof BuildingMaterialsNewRoute
   '/cabinet-roles/$id': typeof CabinetRolesIdRoute
   '/cabinet-roles/new': typeof CabinetRolesNewRoute
   '/cabinet-types/$id': typeof CabinetTypesIdRoute
@@ -6048,6 +6090,7 @@ export interface FileRoutesById {
   '/bgp-sessions/': typeof BgpSessionsIndexRoute
   '/blueprint-deployments/': typeof BlueprintDeploymentsIndexRoute
   '/blueprints/': typeof BlueprintsIndexRoute
+  '/building-materials/': typeof BuildingMaterialsIndexRoute
   '/cabinet-roles/': typeof CabinetRolesIndexRoute
   '/cabinet-types/': typeof CabinetTypesIndexRoute
   '/cabinets/': typeof CabinetsIndexRoute
@@ -6196,6 +6239,7 @@ export interface FileRoutesById {
   '/bgp-peer-groups/$id_/edit': typeof BgpPeerGroupsIdEditRoute
   '/bgp-sessions/$id_/edit': typeof BgpSessionsIdEditRoute
   '/blueprints/$id_/edit': typeof BlueprintsIdEditRoute
+  '/building-materials/$id_/edit': typeof BuildingMaterialsIdEditRoute
   '/cabinet-roles/$id_/edit': typeof CabinetRolesIdEditRoute
   '/cabinet-types/$id_/edit': typeof CabinetTypesIdEditRoute
   '/cabinets/$id_/edit': typeof CabinetsIdEditRoute
@@ -6341,6 +6385,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles'
     | '/bgp-peer-groups'
     | '/bgp-sessions'
+    | '/building-materials'
     | '/cables'
     | '/change-log'
     | '/circuit-types'
@@ -6474,6 +6519,8 @@ export interface FileRouteTypes {
     | '/blueprint-deployments/$id'
     | '/blueprints/$id'
     | '/blueprints/new'
+    | '/building-materials/$id'
+    | '/building-materials/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -6761,6 +6808,7 @@ export interface FileRouteTypes {
     | '/bgp-sessions/'
     | '/blueprint-deployments/'
     | '/blueprints/'
+    | '/building-materials/'
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
@@ -6909,6 +6957,7 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/$id/edit'
     | '/bgp-sessions/$id/edit'
     | '/blueprints/$id/edit'
+    | '/building-materials/$id/edit'
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
@@ -7098,6 +7147,8 @@ export interface FileRouteTypes {
     | '/blueprint-deployments/$id'
     | '/blueprints/$id'
     | '/blueprints/new'
+    | '/building-materials/$id'
+    | '/building-materials/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -7385,6 +7436,7 @@ export interface FileRouteTypes {
     | '/bgp-sessions'
     | '/blueprint-deployments'
     | '/blueprints'
+    | '/building-materials'
     | '/cabinet-roles'
     | '/cabinet-types'
     | '/cabinets'
@@ -7533,6 +7585,7 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/$id/edit'
     | '/bgp-sessions/$id/edit'
     | '/blueprints/$id/edit'
+    | '/building-materials/$id/edit'
     | '/cabinet-roles/$id/edit'
     | '/cabinet-types/$id/edit'
     | '/cabinets/$id/edit'
@@ -7676,6 +7729,7 @@ export interface FileRouteTypes {
     | '/bfd-profiles'
     | '/bgp-peer-groups'
     | '/bgp-sessions'
+    | '/building-materials'
     | '/cables'
     | '/change-log'
     | '/circuit-types'
@@ -7809,6 +7863,8 @@ export interface FileRouteTypes {
     | '/blueprint-deployments/$id'
     | '/blueprints/$id'
     | '/blueprints/new'
+    | '/building-materials/$id'
+    | '/building-materials/new'
     | '/cabinet-roles/$id'
     | '/cabinet-roles/new'
     | '/cabinet-types/$id'
@@ -8096,6 +8152,7 @@ export interface FileRouteTypes {
     | '/bgp-sessions/'
     | '/blueprint-deployments/'
     | '/blueprints/'
+    | '/building-materials/'
     | '/cabinet-roles/'
     | '/cabinet-types/'
     | '/cabinets/'
@@ -8244,6 +8301,7 @@ export interface FileRouteTypes {
     | '/bgp-peer-groups/$id_/edit'
     | '/bgp-sessions/$id_/edit'
     | '/blueprints/$id_/edit'
+    | '/building-materials/$id_/edit'
     | '/cabinet-roles/$id_/edit'
     | '/cabinet-types/$id_/edit'
     | '/cabinets/$id_/edit'
@@ -8388,6 +8446,7 @@ export interface RootRouteChildren {
   BfdProfilesRoute: typeof BfdProfilesRouteWithChildren
   BgpPeerGroupsRoute: typeof BgpPeerGroupsRouteWithChildren
   BgpSessionsRoute: typeof BgpSessionsRouteWithChildren
+  BuildingMaterialsRoute: typeof BuildingMaterialsRouteWithChildren
   CablesRoute: typeof CablesRouteWithChildren
   ChangeLogRoute: typeof ChangeLogRoute
   CircuitTypesRoute: typeof CircuitTypesRouteWithChildren
@@ -8798,6 +8857,13 @@ declare module '@tanstack/react-router' {
       path: '/bgp-sessions'
       fullPath: '/bgp-sessions'
       preLoaderRoute: typeof BgpSessionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/building-materials': {
+      id: '/building-materials'
+      path: '/building-materials'
+      fullPath: '/building-materials'
+      preLoaderRoute: typeof BuildingMaterialsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/cables': {
@@ -9821,6 +9887,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/blueprints/new'
       preLoaderRoute: typeof BlueprintsNewRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/building-materials/': {
+      id: '/building-materials/'
+      path: '/'
+      fullPath: '/building-materials/'
+      preLoaderRoute: typeof BuildingMaterialsIndexRouteImport
+      parentRoute: typeof BuildingMaterialsRoute
+    }
+    '/building-materials/$id': {
+      id: '/building-materials/$id'
+      path: '/$id'
+      fullPath: '/building-materials/$id'
+      preLoaderRoute: typeof BuildingMaterialsIdRouteImport
+      parentRoute: typeof BuildingMaterialsRoute
+    }
+    '/building-materials/new': {
+      id: '/building-materials/new'
+      path: '/new'
+      fullPath: '/building-materials/new'
+      preLoaderRoute: typeof BuildingMaterialsNewRouteImport
+      parentRoute: typeof BuildingMaterialsRoute
     }
     '/cabinet-roles/': {
       id: '/cabinet-roles/'
@@ -12776,6 +12863,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BlueprintsIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/building-materials/$id_/edit': {
+      id: '/building-materials/$id_/edit'
+      path: '/$id/edit'
+      fullPath: '/building-materials/$id/edit'
+      preLoaderRoute: typeof BuildingMaterialsIdEditRouteImport
+      parentRoute: typeof BuildingMaterialsRoute
+    }
     '/cabinet-roles/$id_/edit': {
       id: '/cabinet-roles/$id_/edit'
       path: '/cabinet-roles/$id/edit'
@@ -13810,6 +13904,23 @@ const BgpSessionsRouteChildren: BgpSessionsRouteChildren = {
 const BgpSessionsRouteWithChildren = BgpSessionsRoute._addFileChildren(
   BgpSessionsRouteChildren,
 )
+
+interface BuildingMaterialsRouteChildren {
+  BuildingMaterialsIdRoute: typeof BuildingMaterialsIdRoute
+  BuildingMaterialsNewRoute: typeof BuildingMaterialsNewRoute
+  BuildingMaterialsIndexRoute: typeof BuildingMaterialsIndexRoute
+  BuildingMaterialsIdEditRoute: typeof BuildingMaterialsIdEditRoute
+}
+
+const BuildingMaterialsRouteChildren: BuildingMaterialsRouteChildren = {
+  BuildingMaterialsIdRoute: BuildingMaterialsIdRoute,
+  BuildingMaterialsNewRoute: BuildingMaterialsNewRoute,
+  BuildingMaterialsIndexRoute: BuildingMaterialsIndexRoute,
+  BuildingMaterialsIdEditRoute: BuildingMaterialsIdEditRoute,
+}
+
+const BuildingMaterialsRouteWithChildren =
+  BuildingMaterialsRoute._addFileChildren(BuildingMaterialsRouteChildren)
 
 interface CablesRouteChildren {
   CablesIdRoute: typeof CablesIdRoute
@@ -15295,6 +15406,7 @@ const rootRouteChildren: RootRouteChildren = {
   BfdProfilesRoute: BfdProfilesRouteWithChildren,
   BgpPeerGroupsRoute: BgpPeerGroupsRouteWithChildren,
   BgpSessionsRoute: BgpSessionsRouteWithChildren,
+  BuildingMaterialsRoute: BuildingMaterialsRouteWithChildren,
   CablesRoute: CablesRouteWithChildren,
   ChangeLogRoute: ChangeLogRoute,
   CircuitTypesRoute: CircuitTypesRouteWithChildren,

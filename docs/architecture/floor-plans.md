@@ -143,7 +143,13 @@ Satellite pictures don't work well, because buildings have no clean edge there.
 - Walls and trays drawn by hand snap to half cells (`LATTICE`). Two runs half a cell apart are then seen as two. Walls made from an outline follow it
   exactly.
 - A door is a span on a wall's segment and not an object of its own, so a wall and its doors always move and save together.
-- A wall is 100 mm thick and a door 900 × 2,100 mm unless set. The narrowest door is 100 mm.
+- A wall is made of its own material, else the plan's `wall_material`. Its own color and thickness win over the material's. Nothing is copied, so a
+  change of a material shows on every wall made of it. `drawnWalls` (`frontend/src/lib/building-materials.ts`) works it out for 2D, the exports, the
+  camera views and the placing of wall-mounted devices. The scene endpoint and `api/mounting.py` do the same on the server.
+- The textures are worked out in the surface's shader from real measures (`floorplan3d/building-material.ts`), so there are no picture files, and a
+  texture runs on past a door. A ceiling is as thick as set, measured up from `ceiling_mm`, and has no top, so that the room can be looked into from
+  above. Its thickness moves no floor: the level above stands on its own `slab_mm`.
+- A wall is 100 mm thick without any of these, and a door 900 × 2,100 mm unless set. The narrowest door is 100 mm.
 - **Copy outer walls** takes the walls ticked *Exterior wall*. With none ticked, it takes walls that run along the convex hull of all walls, within half a
   cell (`OUTER_TOLERANCE`). A wall set back from the hull, such as the inside corner of an L, is left out and must be ticked.
 

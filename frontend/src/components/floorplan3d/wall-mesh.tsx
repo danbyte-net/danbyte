@@ -11,6 +11,9 @@ import {
 } from "./world"
 import type { ScenePayload, SceneWall } from "./world"
 
+import { materialColor } from "@/lib/building-materials"
+
+import { surfaceMaterial } from "./building-material"
 import { roomLook } from "./room-look"
 import { SELECTION_COLOR } from "./selection-outline"
 
@@ -55,25 +58,52 @@ export function WallMesh({
   // Walls are structure, not signal: light in an architectural model, with
   // a fine edge line so a corner reads without heavy shading.
   const look = roomLook(useTheme().theme === "dark")
-  const tint = wall.color || look.wall
+  const color = materialColor(wall.color, wall.material)
+  const tint = color ?? look.wall
   const thick = wall.thickness_mm ? wall.thickness_mm / 1000 : WALL_THICKNESS_M
   const ghost = mode === "ghost"
-  // One edge outline per span, built once per wall shape.
-  const edges = useMemo(
+  // One box and edge outline per span, built once per wall shape. A box's
+  // own x and y are the place along the wall and over the floor, so that the
+  // texture runs on past a door and over it.
+  const spans = useMemo(
     () =>
       boxes.map((b) => {
         const [x0, z0] = cellToWorld(plan, b.x0, b.z0)
         const [x1, z1] = cellToWorld(plan, b.x1, b.z1)
         const len = Math.hypot(x1 - x0, z1 - z0)
         if (len < 1e-6) return null
+        const along =
+          ((x0 + x1) * (x1 - x0) + (z0 + z1) * (z1 - z0)) / (2 * len)
+        const up = (b.y0 + b.y1) / 2
         const box = new THREE.BoxGeometry(len + thick, b.y1 - b.y0, thick)
-        const g = new THREE.EdgesGeometry(box)
-        box.dispose()
-        return g
+        const edges = new THREE.EdgesGeometry(box)
+        box.translate(along, up, 0)
+        edges.translate(along, up, 0)
+        const rot = -Math.atan2(z1 - z0, x1 - x0)
+        const at: [number, number, number] = [
+          (x0 + x1) / 2 - Math.cos(rot) * along,
+          0,
+          (z0 + z1) / 2 + Math.sin(rot) * along,
+        ]
+        return { box, edges, rot, at }
       }),
     [boxes, plan, thick]
   )
-  useEffect(() => () => edges.forEach((g) => g?.dispose()), [edges])
+  useEffect(
+    () => () =>
+      spans.forEach((s) => {
+        s?.box.dispose()
+        s?.edges.dispose()
+      }),
+    [spans]
+  )
+  const texture = ghost ? null : (wall.material?.texture ?? null)
+  const surface = useMemo(
+    () => (texture ? surfaceMaterial(texture, tint) : null),
+    [texture, tint]
+  )
+  useEffect(() => () => surface?.dispose(), [surface])
+  const clear = texture === "glass"
   const pickable = !ghost && !!onPick
   return (
     <group
@@ -94,24 +124,20 @@ export function WallMesh({
           : undefined
       }
     >
-      {boxes.map((b, i) => {
-        const [x0, z0] = cellToWorld(plan, b.x0, b.z0)
-        const [x1, z1] = cellToWorld(plan, b.x1, b.z1)
-        const len = Math.hypot(x1 - x0, z1 - z0)
-        if (len < 1e-6) return null
-        const rot = -Math.atan2(z1 - z0, x1 - x0)
+      {spans.map((s, i) => {
+        if (!s) return null
         return (
           <mesh
             // Keyed by mode: a ghost's no-op raycast is never diffed back
             // to the default in place (see the material note below).
             key={`${ghost ? "g" : "s"}${i}`}
-            position={[(x0 + x1) / 2, (b.y0 + b.y1) / 2, (z0 + z1) / 2]}
-            rotation={[0, rot, 0]}
+            geometry={s.box}
+            position={s.at}
+            rotation={[0, s.rot, 0]}
             raycast={ghost ? () => null : undefined}
-            castShadow={!ghost}
+            castShadow={!ghost && !clear}
             receiveShadow={!ghost}
           >
-            <boxGeometry args={[len + thick, b.y1 - b.y0, thick]} />
             {/* ONE material element, keyed by mode, every mode-dependent prop
                 explicit. A solid/ghost ternary of the same element type is
                 diffed IN PLACE, and r3f resets the removed props to 0 - not
@@ -121,16 +147,20 @@ export function WallMesh({
                 list, alpha 0 - walls vanished until a recompile with luckier
                 state. The key remounts a fresh material so the shader's
                 OPAQUE define always matches the mode. */}
-            <meshStandardMaterial
-              key={ghost ? "ghost" : "solid"}
-              color={ghost && !wall.color ? GHOST_COLOR : tint}
-              roughness={0.92}
-              transparent={ghost}
-              opacity={ghost ? 0.3 : 1}
-              depthWrite={!ghost}
-            />
-            {!ghost && edges[i] && (
-              <lineSegments geometry={edges[i]!} raycast={() => null}>
+            {surface ? (
+              <primitive key="surface" object={surface} attach="material" />
+            ) : (
+              <meshStandardMaterial
+                key={ghost ? "ghost" : "solid"}
+                color={ghost && !color ? GHOST_COLOR : tint}
+                roughness={0.92}
+                transparent={ghost}
+                opacity={ghost ? 0.3 : 1}
+                depthWrite={!ghost}
+              />
+            )}
+            {!ghost && (
+              <lineSegments geometry={s.edges} raycast={() => null}>
                 <lineBasicMaterial
                   color={selected ? SELECTION_COLOR : look.wallEdge}
                   transparent

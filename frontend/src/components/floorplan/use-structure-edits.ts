@@ -636,6 +636,7 @@ export function useStructureEdits({
         source_area: area.id,
         height_mm: linked[0].height_mm,
         thickness_mm: linked[0].thickness_mm ?? null,
+        material: linked[0].material ?? null,
         color: linked[0].color,
       })
     )

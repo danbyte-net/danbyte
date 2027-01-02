@@ -886,6 +886,10 @@ def _blank_plan_fields(src, crop: Crop) -> dict:
         "grid_height": max(1, crop.h),
         "cell_mm": src.cell_mm,
         "ceiling_mm": src.ceiling_mm,
+        "wall_material_id": src.wall_material_id,
+        "ceiling_material_id": src.ceiling_material_id,
+        "ceiling_color": src.ceiling_color,
+        "ceiling_thickness_mm": src.ceiling_thickness_mm,
         "layout_mode": src.layout_mode,
         "background_opacity": src.background_opacity,
         "state": dict(src.state or {}),
@@ -1012,6 +1016,8 @@ def frame(view) -> None:
     view.grid_height = max(1, crop.h)
     view.cell_mm = src.cell_mm
     view.ceiling_mm = src.ceiling_mm
+    view.wall_material = src.wall_material
+    view.ceiling_material = src.ceiling_material
     view.layout_mode = src.layout_mode
     view.background_opacity = src.background_opacity
 

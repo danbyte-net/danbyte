@@ -26,6 +26,7 @@ export const DOCS_LINKS: Record<string, string> = {
   "/locations": "features/regions-locations/",
   "/location-types": "features/regions-locations/",
   "/area-types": "features/floor-plans/rooms/#area-types",
+  "/building-materials": "features/floor-plans/rooms/#materials",
   "/sensitivity-labels": "features/reports/#sensitivity-label",
   "/rooms": "dcim/rooms/",
   "/regions": "features/regions-locations/",

@@ -1,3 +1,4 @@
+import { drawnWalls } from "@/lib/building-materials"
 import { api } from "@/lib/api"
 import type {
   FloorPlan,
@@ -235,7 +236,7 @@ export async function drawLevel(
   const svg = planSvg({
     plan,
     tiles: contents.tiles,
-    walls: contents.walls,
+    walls: drawnWalls(contents.walls, plan),
     trays: contents.trays,
     areas: contents.raised_floors,
     shapes,

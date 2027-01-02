@@ -17754,6 +17754,13 @@ export interface FloorPlan {
   layout_mode: FloorPlanLayoutMode
   /** Room ceiling height (mm). */
   ceiling_mm: number
+  /** What a wall with no material of its own is made of. */
+  wall_material?: BuildingMaterialRef | null
+  ceiling_material?: BuildingMaterialRef | null
+  /** "" = the material's. */
+  ceiling_color?: string
+  /** null = the material's. */
+  ceiling_thickness_mm?: number | null
   /** Relative /media/… URL for the floor's own picture (the floor layer,
    * over the base map), or null. */
   background_image: string | null
@@ -18231,8 +18238,11 @@ export interface FloorPlanWall {
   points: [number, number][]
   /** null = full height (the plan's ceiling). */
   height_mm: number | null
-  /** null = the standard 100 mm. */
+  /** null = the material's, else 100 mm. */
   thickness_mm?: number | null
+  /** null = the plan's `wall_material`. */
+  material?: BuildingMaterialRef | null
+  /** "" = the material's. */
   color: string
   openings: FloorPlanWallOpening[]
   /** An outer wall: copied to new levels, outlines the 3D slab. */
@@ -18266,6 +18276,50 @@ export interface AreaType {
   area_count: number
   created_at: string
   updated_at: string
+}
+
+/** How a building material looks; the floor plan draws the textures. */
+export type MaterialTexture =
+  | "plain"
+  | "concrete"
+  | "brick"
+  | "blocks"
+  | "drywall"
+  | "wood"
+  | "metal"
+  | "glass"
+  | "ceiling_tiles"
+
+/** How a wall, a ceiling or a plan names its material (and `?picker=1` on
+ * /api/building-materials/). */
+export interface BuildingMaterialRef {
+  id: string
+  name: string
+  texture: MaterialTexture
+  /** #rrggbb or "" for the texture's own. */
+  color: string
+  /** Of a wall or ceiling with no thickness of its own. */
+  thickness_mm: number | null
+}
+
+/** What walls and ceilings are made of: an editable list per tenant. */
+export interface BuildingMaterial extends BuildingMaterialRef {
+  numid: number | null
+  slug: string
+  description: string
+  /** The walls that name it themselves. */
+  wall_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface BuildingMaterialWritePayload {
+  name: string
+  slug?: string
+  texture?: MaterialTexture
+  color?: string
+  thickness_mm?: number | null
+  description?: string
 }
 
 /** A sensitivity label - the editable catalog PDF reports are marked with
@@ -19387,6 +19441,11 @@ export interface FloorPlanWritePayload {
   grid_height?: number
   cell_mm?: number
   ceiling_mm?: number
+  slab_mm?: number
+  wall_material_id?: string | null
+  ceiling_material_id?: string | null
+  ceiling_color?: string
+  ceiling_thickness_mm?: number | null
   background_opacity?: number
   background_shown?: boolean
   map_opacity?: number

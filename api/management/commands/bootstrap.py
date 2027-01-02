@@ -58,6 +58,7 @@ class Command(BaseCommand):
         self._seed_statuses()
         self._seed_roles()
         self._seed_dependency_media()
+        self._seed_building_materials()
         self._seed_connect_protocols()
         self._seed_sensitivity_labels()
         self._seed_backup_target()
@@ -115,6 +116,17 @@ class Command(BaseCommand):
             if created:
                 self.stdout.write(
                     self.style.SUCCESS(f"Seeded dependency media for {tenant.name}: {created} new.")
+                )
+
+    def _seed_building_materials(self):
+        from api.building_material_seeds import seed_builtin_materials
+
+        for tenant in Tenant.objects.all():
+            created = seed_builtin_materials(tenant)
+            if created:
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        f"Seeded building materials for {tenant.name}: {created} new.")
                 )
 
     def _seed_connect_protocols(self):
