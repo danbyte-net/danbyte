@@ -86,6 +86,8 @@ import {
 } from "./cable-tubes-3d"
 import type { CableTube } from "./cable-tubes-3d"
 import { isMounted, nearestOn } from "../floorplan/mounting"
+import { cabinetEntries } from "./cabinet-lay"
+import type { CabinetEntry } from "./cabinet-lay"
 import { mountedLead } from "./mount-cable"
 import { rackFrameM, rackLocal, rackWayExits, underRoof } from "./way-geometry"
 import type { EntryGeo } from "./way-geometry"
@@ -253,6 +255,8 @@ export interface EndRun {
   anchored: boolean
   /** A hanging device's: level, away from its pole or edge (mount-cable). */
   away?: Pt
+  /** The cable hole of a cabinet it comes out of. */
+  hole?: string
   /** Rack-LOCAL anchor + tile, so a same-rack run can be routed in local
    * coords (rotation-safe) and transformed once. `chanX` is this end's side
    * channel; `stubZ` is the depth the lead exits to. */
@@ -482,18 +486,147 @@ function portEndRun(
   }
 }
 
+/** Where the cables come into each cabinet, by tile and cable: the open
+ * cabinet draws them on from there (cabinet-cables-3d). */
+export type CabinetEntries = ReadonlyMap<
+  string,
+  ReadonlyMap<string, CabinetEntry>
+>
+
+/** Each cable from outside through the hole of its cabinet that is nearest
+ * to the tray it comes from, else to its other end. */
+export function roomCabinetEntries(
+  scene: ScenePayload,
+  cables: readonly FloorPlanCablePath[],
+  scale = 1
+): CabinetEntries {
+  const out = new Map<string, ReadonlyMap<string, CabinetEntry>>()
+  for (const tile of scene.tiles) {
+    if (!tile.cabinet) continue
+    const { centre } = tileWorldPose(scene.plan, tile)
+    const wanted = cables.flatMap((cp) => {
+      const [a, b] = [cp.a_tiles[0], cp.b_tiles[0]]
+      if (a === b || (a !== tile.id && b !== tile.id)) return []
+      const other = scene.tiles.find((t) => t.id === (a === tile.id ? b : a))
+      let from: Vec3 | null = null
+      let near = Infinity
+      for (const t of scene.trays) {
+        if (!cp.tray_ids.includes(t.id)) continue
+        const on = nearestOn(
+          t.points.map((p) => cellToWorld(scene.plan, p[0], p[1])),
+          centre
+        )
+        if (!on || on.d >= near) continue
+        near = on.d
+        from = [
+          on.at[0],
+          trayElevationM(scene.plan, t, scene.raised_floors),
+          on.at[1],
+        ]
+      }
+      if (!from && other) {
+        const [x, z] = cellToWorld(
+          scene.plan,
+          other.x + other.w / 2,
+          other.y + other.h / 2
+        )
+        from = [x, freeAirRideY(scene), z]
+      }
+      return from
+        ? [
+            {
+              id: cp.id,
+              dia: layDiameterM(cp.type, cp.outer_diameter_mm) * scale,
+              toward: localOf(scene, tile, from),
+            },
+          ]
+        : []
+    })
+    out.set(
+      tile.id,
+      cabinetEntries(
+        tile.cabinet.holes ?? [],
+        cabinetBoxM(tile.cabinet),
+        wanted
+      )
+    )
+  }
+  return out
+}
+
+/** `roomCabinetEntries` of a room's cables; null while it has no cabinet. */
+export function useCabinetEntries(
+  planId: string,
+  scene: ScenePayload | undefined,
+  scale = 1
+): CabinetEntries | null {
+  const paths = useCablePaths(planId)
+  return useMemo(
+    () =>
+      scene?.tiles.some((t) => t.cabinet)
+        ? roomCabinetEntries(scene, paths.data?.cables ?? [], scale)
+        : null,
+    [scene, paths.data, scale]
+  )
+}
+
+/** How far a run goes straight out of a cable hole before it turns. */
+const HOLE_STUB_M = 0.05
+
+/** A cable through a hole of a cabinet: straight out of it, and past the
+ * back of the cabinet where it has to go the other way. */
+function holeEndRun(
+  scene: ScenePayload,
+  tile: SceneTile,
+  entry: CabinetEntry
+): EndRun {
+  const { depth } = cabinetBoxM(tile.cabinet!)
+  const { at, out, side, from } = entry
+  const on = (d: number): Vec3 => [
+    at[0] + out[0] * d,
+    at[1] + out[1] * d,
+    at[2] + out[2] * d,
+  ]
+  const behind = depth / 2 + HOLE_STUB_M
+  const way: Vec3[] =
+    side === "bottom" && from !== "under"
+      ? // It stands on the floor: out along it.
+        [on(-0.004), [at[0], 0.01, behind]]
+      : side === "top" && from !== "over"
+        ? [on(-0.004), on(HOLE_STUB_M), [at[0], on(HOLE_STUB_M)[1], behind]]
+        : [on(-0.004), on(HOLE_STUB_M)]
+  const last = way[way.length - 1]
+  return {
+    entry: way.map((p) => worldOf(scene, tile, ...p)),
+    railAt: (y) => worldOf(scene, tile, last[0], y, last[2]),
+    rear: false,
+    anchored: true,
+    hole: entry.hole ?? side,
+    local: {
+      tile,
+      x: last[0],
+      y: last[1],
+      z: last[2],
+      stubZ: last[2],
+      chanX: last[0],
+    },
+  }
+}
+
 /**
- * A cable to a device in a DIN-rail cabinet ends on the cabinet: the room
- * draws the enclosure closed, so the run drops onto the middle of its top,
- * as through a gland plate, and each cable keeps its lane across the top so
- * several leads into one box stay apart.
+ * A cable to a device in a DIN-rail cabinet ends on the cabinet: on its
+ * cable hole (`entry`), or without one on the middle of its top, as through
+ * a gland plate, each cable in its lane across the top so that several
+ * leads into one box stay apart.
  */
 function cabinetEndRun(
   scene: ScenePayload,
   tile: SceneTile,
-  across: number
+  across: number,
+  entry?: CabinetEntry
 ): EndRun | null {
   if (!tile.cabinet) return null
+  if (entry) return holeEndRun(scene, tile, entry)
   const { width, height } = cabinetBoxM(tile.cabinet)
   const room = Math.max(0, width / 2 - 0.03)
   const x = Math.max(-room, Math.min(room, across))
@@ -610,7 +743,8 @@ export function endsOf(
   sites: Map<string, DeviceSite>,
   cp: FloorPlanCablePath,
   cords?: CordLookup | null,
-  exits?: WayExits | null
+  exits?: WayExits | null,
+  entries?: CabinetEntries | null
 ): { A: EndRun; B: EndRun; ends: [CordEnd | null, CordEnd | null] } {
   const { plan } = scene
   const endLane = cableLane(cp.id)
@@ -653,7 +787,12 @@ export function endsOf(
     }
     const cabinet = cabinetTileOf(scene, tileId)
     const onCabinet = cabinet
-      ? cabinetEndRun(scene, cabinet, endLane.across)
+      ? cabinetEndRun(
+          scene,
+          cabinet,
+          endLane.across,
+          entries?.get(tileId)?.get(cp.id)
+        )
       : null
     if (onCabinet) return onCabinet
     // Fallback: a plain drop at the endpoint tile's centre.
@@ -691,7 +830,8 @@ export function cableRun(
   cp: FloorPlanCablePath,
   cords?: CordLookup | null,
   exits?: WayExits | null,
-  lay?: RoomLay | null
+  lay?: RoomLay | null,
+  entries?: CabinetEntries | null
 ): CableRun | null {
   const { plan } = scene
   const tileCentre = (tileId: string): Pt | null => {
@@ -701,7 +841,7 @@ export function cableRun(
   const a = cp.a_tiles[0] ? tileCentre(cp.a_tiles[0]) : null
   const b = cp.b_tiles[0] ? tileCentre(cp.b_tiles[0]) : null
   if (!a || !b) return null
-  // A lead between two devices in one cabinet stays inside its closed box.
+  // A lead between two devices in one cabinet: the cabinet draws it, open.
   if (cp.a_tiles[0] === cp.b_tiles[0] && cabinetTileOf(scene, cp.a_tiles[0]))
     return null
   // Both ends in one rack along a way: the rack draws it.
@@ -711,7 +851,7 @@ export function cableRun(
     rackDrawsAll(scene, cp.a_tiles[0], cp.id)
   )
     return null
-  const { A, B, ends } = endsOf(scene, sites, cp, cords, exits)
+  const { A, B, ends } = endsOf(scene, sites, cp, cords, exits, entries)
   // The cable's own or its type's smallest bend, else a drawn cord's - the
   // length the cable's label names, else the cord's - at the model's scale.
   const drawn = runCable(ends[0], ends[1])
@@ -936,7 +1076,8 @@ export function layRoom(
   sites: Map<string, DeviceSite>,
   cables: readonly FloorPlanCablePath[],
   exits?: WayExits | null,
-  scale = 1
+  scale = 1,
+  entries?: CabinetEntries | null
 ): RoomLay {
   const { plan, trays } = scene
   const heights = trays.map((t) => trayElevationM(plan, t, scene.raised_floors))
@@ -953,7 +1094,7 @@ export function layRoom(
       )
     )
       continue
-    const { A, B } = endsOf(scene, sites, cp, null, exits)
+    const { A, B } = endsOf(scene, sites, cp, null, exits, entries)
     const near = mine.map((i) => ({
       points: trays[i].points.map((p) => cellToWorld(plan, p[0], p[1])),
       floor: heights[i] - TRAY_H_M / 2 + TRAY_RAIL_T_M,
@@ -1029,7 +1170,7 @@ function laidLead(scene: ScenePayload, end: EndRun): Lead {
       const way = Math.sign(at[1] - last[1]) || 1
       return softTurn(p, unitOf(p, q), at, [0, way, 0], bend)
     }
-  if (tile.cabinet)
+  if (tile.cabinet && !end.hole)
     return (at) => [
       [at[0], at[1] + (at[1] > 0.05 ? -IN_CABINET_M : IN_CABINET_M), at[2]],
       at,
@@ -1193,6 +1334,13 @@ function laidEnd(
       away: end.away,
       axis: [-end.away[1], end.away[0]],
       room: [3.5 * dia, 1],
+    }
+  if (end.hole)
+    return {
+      at,
+      own: true,
+      key: `${tile.id}|${end.hole}`,
+      y: toward(2.5 * bend),
     }
   if (tile.cabinet) {
     const box = cabinetBoxM(tile.cabinet)
@@ -1391,11 +1539,13 @@ export function CableTrace3D({
   scene,
   scale = 1,
   exits = null,
+  entries = null,
 }: {
   planId: string
   scene: ScenePayload
   scale?: number
   exits?: WayExits | null
+  entries?: CabinetEntries | null
 }) {
   const store = useContext(CableWaysContext)?.trace ?? null
   const traced = useTracedCables(store)
@@ -1408,20 +1558,20 @@ export function CableTrace3D({
   const lay = useMemo(
     () =>
       any
-        ? layRoom(scene, sites, paths.data?.cables ?? [], exits, scale)
+        ? layRoom(scene, sites, paths.data?.cables ?? [], exits, scale, entries)
         : null,
-    [any, scene, sites, paths.data, exits, scale]
+    [any, scene, sites, paths.data, exits, scale, entries]
   )
   const runs = useMemo(() => {
     const out: { cp: FloorPlanCablePath; run: CableRun }[] = []
     for (const cp of paths.data?.cables ?? []) {
       if (!traced.has(cp.id)) continue
-      const run = cableRun(scene, sites, cp, cords, exits, lay)
+      const run = cableRun(scene, sites, cp, cords, exits, lay, entries)
       if (run) out.push({ cp, run })
     }
     return out
     // `version` stands for what `cords` holds.
-  }, [paths.data, traced, scene, sites, cords, version, exits, lay])
+  }, [paths.data, traced, scene, sites, cords, version, exits, lay, entries])
   usePutTraced(store, traced, runs, scale)
   return null
 }
@@ -1507,6 +1657,7 @@ export function CablesLayer({
   onSelect,
   skip,
   exits = null,
+  entries = null,
   inRacks = true,
   dimOthers = false,
 }: {
@@ -1529,6 +1680,8 @@ export function CablesLayer({
   /** Where the racks' cable ways leave them (`roomWayExits`): runs with a
    * way start there. Null: port to port. */
   exits?: WayExits | null
+  /** Where they come into the cabinets (`roomCabinetEntries`). */
+  entries?: CabinetEntries | null
   /** False: the cables in the racks are hidden. Those between two ports of
    * one rack are left out, and the others start where they leave it. One
    * picked or traced still runs from port to port. */
@@ -1543,8 +1696,9 @@ export function CablesLayer({
   const cords = useCordEnds()
   const version = useCordVersion(cords)
   const lay = useMemo(
-    () => layRoom(scene, sites, paths.data?.cables ?? [], exits, scale),
-    [scene, sites, paths.data, exits, scale]
+    () =>
+      layRoom(scene, sites, paths.data?.cables ?? [], exits, scale, entries),
+    [scene, sites, paths.data, exits, scale, entries]
   )
   // Each run is kept while the cords at its ends are the same, so a cord
   // appearing on one device re-routes only that device's runs - and their
@@ -1554,7 +1708,7 @@ export function CablesLayer({
     runs: Map<string, { sig: string; run: CableRun | null }>
   }>({ base: [], runs: new Map() })
   const runs = useMemo(() => {
-    const base = [paths.data, scene, sites, cords, exits, lay]
+    const base = [paths.data, scene, sites, cords, exits, lay, entries]
     if (base.some((b, i) => b !== cache.current.base[i]))
       cache.current = { base, runs: new Map() }
     const kept = cache.current.runs
@@ -1570,7 +1724,15 @@ export function CablesLayer({
       if (!hit || hit.sig !== sig) {
         hit = {
           sig,
-          run: cableRun(scene, sites, cp, cords, whole ? null : exits, lay),
+          run: cableRun(
+            scene,
+            sites,
+            cp,
+            cords,
+            whole ? null : exits,
+            lay,
+            entries
+          ),
         }
         kept.set(cp.id, hit)
       }
@@ -1587,6 +1749,7 @@ export function CablesLayer({
     skip,
     exits,
     lay,
+    entries,
     inRacks,
     selectedId,
     traced,

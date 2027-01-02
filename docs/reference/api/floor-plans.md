@@ -75,7 +75,7 @@ A floor plan is `/api/floor-plan-stacks/`. Its floors are `/api/floor-plans/`.
 | `POST /api/floor-plans/<id>/bulk/` | Writes everything in one go, see below |
 | `/api/floor-plan-tiles/`, `/api/floor-plan-trays/`, `/api/floor-plan-walls/`, `/api/floor-plan-raised-floors/`, `/api/floor-plan-areas/`, `/api/floor-plan-labels/` | One kind each, with `?floor_plan=<id>` |
 | `GET /api/floor-plans/<id>/state/` | Live state of the tiles: monitoring, space, power, cooling |
-| `GET /api/floor-plans/<id>/scene/` | What the 3D room draws |
+| `GET /api/floor-plans/<id>/scene/` | What the 3D room draws. A cabinet has its cable `holes` |
 | `GET /api/floor-plans/<id>/placeable/` | What can be placed. `q`, `kind`, `near_room`, `near_location`, `unplaced=1`, `gps=1`, `ids`, `limit` (50, at most 200) |
 | `POST /api/floor-plans/<id>/assign-rooms/` | `{"dry_run": true}` lists objects that stand in another room's area, `{"apply": [{"kind", "id"}]}` sets their room. Needs *change* on each object |
 | `POST /api/floor-plans/<id>/snap-all/` | Puts every tile on the grid. Racks and cabinets at their real size stay. `{"dry_run": true}` only counts |
