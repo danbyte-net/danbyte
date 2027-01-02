@@ -8300,6 +8300,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/Cabinet'
           description: ''
+  /api/cabinets/{id}/cables/:
+    get:
+      operationId: cabinets_cables_retrieve
+      description: The cables at the devices in this cabinet, and where they end.
+      summary: The cables in a cabinet, as the 3D views draw them
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this cabinet.
+        required: true
+      tags:
+      - cabinets
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: '`cables`: every cable the caller may view with an end on a
+            device in the cabinet: `id`, `label`, `type`, `color`, `outer_diameter_mm`,
+            `min_bend_mm` and its `ends`. An end has `end` (A or B), `inside` (on
+            a device in this cabinet), `device`, `device_name` and `port`; one on
+            a device the caller may not view has `hidden` and no names, one on a power
+            feed or a circuit no device. `hidden_count`: the cables left out. `model_ports`:
+            where the ports are on the 3D models, by device id.'
   /api/cabinets/{id}/export/pdf/:
     post:
       operationId: cabinets_export_pdf_create
@@ -8571,9 +8603,9 @@ paths:
         Re-align this cabinet with its type - the twin of the rack action.
 
         ``apply`` false (default) answers the difference only; true copies the
-        type's sizes and adds or moves the rails its templates name (``sizes``
-        and ``rails``, both true by default, narrow it). Never removes a rail:
-        an extra one is somebody's real rail. Refused as a whole when the
+        type's sizes and adds or moves the rails, wiring ducts and cable holes its
+        templates name (``sizes``, ``rails``, ``ducts`` and ``holes``, all
+        true by default, narrow it). Never removes one: an extra rail is somebody's real rail. Refused as a whole when the
         result would not fit the plate.
       parameters:
       - in: path
@@ -117843,6 +117875,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DinRail'
+        ducts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetDuct'
+        holes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetHole'
         description:
           type: string
         document_count:
@@ -117881,6 +117921,410 @@ components:
       - status
       - tags
       - updated_at
+    CabinetDuct:
+      type: object
+      description: |-
+        One wiring duct as its parent's ``ducts`` list carries it, written as
+        a rail is: ``id`` names a duct to keep, an item without one is new.
+        ``x_mm`` and ``y_mm`` are the duct's top-left corner.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          maxLength: 32
+        orientation:
+          allOf:
+          - $ref: '#/components/schemas/OrientationE5aEnum'
+          description: |-
+            Which way the duct runs on the plate.
+
+            * `horizontal` - Horizontal
+            * `vertical` - Vertical
+        x_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        y_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        length_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 10
+        width_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        depth_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        slotted:
+          type: boolean
+          description: Slots in the side walls; off for solid walls.
+        lid:
+          type: boolean
+          description: The duct has a lid.
+      required:
+      - label
+      - length_mm
+      - x_mm
+      - y_mm
+    CabinetDuctRequest:
+      type: object
+      description: |-
+        One wiring duct as its parent's ``ducts`` list carries it, written as
+        a rail is: ``id`` names a duct to keep, an item without one is new.
+        ``x_mm`` and ``y_mm`` are the duct's top-left corner.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 32
+        orientation:
+          allOf:
+          - $ref: '#/components/schemas/OrientationE5aEnum'
+          description: |-
+            Which way the duct runs on the plate.
+
+            * `horizontal` - Horizontal
+            * `vertical` - Vertical
+        x_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        y_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        length_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 10
+        width_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        depth_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        slotted:
+          type: boolean
+          description: Slots in the side walls; off for solid walls.
+        lid:
+          type: boolean
+          description: The duct has a lid.
+      required:
+      - label
+      - length_mm
+      - x_mm
+      - y_mm
+    CabinetDuctTemplate:
+      type: object
+      description: |-
+        One wiring duct as its parent's ``ducts`` list carries it, written as
+        a rail is: ``id`` names a duct to keep, an item without one is new.
+        ``x_mm`` and ``y_mm`` are the duct's top-left corner.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          maxLength: 32
+        orientation:
+          allOf:
+          - $ref: '#/components/schemas/OrientationE5aEnum'
+          description: |-
+            Which way the duct runs on the plate.
+
+            * `horizontal` - Horizontal
+            * `vertical` - Vertical
+        x_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        y_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        length_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 10
+        width_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        depth_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        slotted:
+          type: boolean
+          description: Slots in the side walls; off for solid walls.
+        lid:
+          type: boolean
+          description: The duct has a lid.
+      required:
+      - label
+      - length_mm
+      - x_mm
+      - y_mm
+    CabinetDuctTemplateRequest:
+      type: object
+      description: |-
+        One wiring duct as its parent's ``ducts`` list carries it, written as
+        a rail is: ``id`` names a duct to keep, an item without one is new.
+        ``x_mm`` and ``y_mm`` are the duct's top-left corner.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 32
+        orientation:
+          allOf:
+          - $ref: '#/components/schemas/OrientationE5aEnum'
+          description: |-
+            Which way the duct runs on the plate.
+
+            * `horizontal` - Horizontal
+            * `vertical` - Vertical
+        x_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        y_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        length_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 10
+        width_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        depth_mm:
+          type: number
+          format: double
+          maximum: 500
+          minimum: 10
+        slotted:
+          type: boolean
+          description: Slots in the side walls; off for solid walls.
+        lid:
+          type: boolean
+          description: The duct has a lid.
+      required:
+      - label
+      - length_mm
+      - x_mm
+      - y_mm
+    CabinetHole:
+      type: object
+      description: |-
+        One cable hole as its parent's ``holes`` list carries it, written as a
+        rail is: ``id`` names a hole to keep, an item without one is new.
+        ``along_mm`` and ``across_mm`` are the middle of the hole; a round hole
+        has its diameter in ``width_mm`` and no ``height_mm``.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          maxLength: 32
+        side:
+          $ref: '#/components/schemas/Side6c8Enum'
+        shape:
+          $ref: '#/components/schemas/Shape6a7Enum'
+        along_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        across_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        width_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+        height_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+          nullable: true
+      required:
+      - across_mm
+      - along_mm
+      - label
+    CabinetHoleRequest:
+      type: object
+      description: |-
+        One cable hole as its parent's ``holes`` list carries it, written as a
+        rail is: ``id`` names a hole to keep, an item without one is new.
+        ``along_mm`` and ``across_mm`` are the middle of the hole; a round hole
+        has its diameter in ``width_mm`` and no ``height_mm``.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 32
+        side:
+          $ref: '#/components/schemas/Side6c8Enum'
+        shape:
+          $ref: '#/components/schemas/Shape6a7Enum'
+        along_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        across_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        width_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+        height_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+          nullable: true
+      required:
+      - across_mm
+      - along_mm
+      - label
+    CabinetHoleTemplate:
+      type: object
+      description: |-
+        One cable hole as its parent's ``holes`` list carries it, written as a
+        rail is: ``id`` names a hole to keep, an item without one is new.
+        ``along_mm`` and ``across_mm`` are the middle of the hole; a round hole
+        has its diameter in ``width_mm`` and no ``height_mm``.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          maxLength: 32
+        side:
+          $ref: '#/components/schemas/Side6c8Enum'
+        shape:
+          $ref: '#/components/schemas/Shape6a7Enum'
+        along_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        across_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        width_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+        height_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+          nullable: true
+      required:
+      - across_mm
+      - along_mm
+      - label
+    CabinetHoleTemplateRequest:
+      type: object
+      description: |-
+        One cable hole as its parent's ``holes`` list carries it, written as a
+        rail is: ``id`` names a hole to keep, an item without one is new.
+        ``along_mm`` and ``across_mm`` are the middle of the hole; a round hole
+        has its diameter in ``width_mm`` and no ``height_mm``.
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 32
+        side:
+          $ref: '#/components/schemas/Side6c8Enum'
+        shape:
+          $ref: '#/components/schemas/Shape6a7Enum'
+        along_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        across_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 0
+        width_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+        height_mm:
+          type: number
+          format: double
+          maximum: 5000
+          minimum: 1
+          nullable: true
+      required:
+      - across_mm
+      - along_mm
+      - label
     CabinetRequest:
       type: object
       description: |-
@@ -117963,6 +118407,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DinRailRequest'
+        ducts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetDuctRequest'
+        holes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetHoleRequest'
         description:
           type: string
         tag_ids:
@@ -118191,6 +118643,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DinRailTemplate'
+        duct_templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetDuctTemplate'
+        hole_templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetHoleTemplate'
         description:
           type: string
         cabinet_count:
@@ -118388,6 +118848,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DinRailTemplateRequest'
+        duct_templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetDuctTemplateRequest'
+        hole_templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetHoleTemplateRequest'
         description:
           type: string
         tag_ids:
@@ -132221,7 +132689,7 @@ components:
         size:
           $ref: '#/components/schemas/SizeEnum'
         orientation:
-          $ref: '#/components/schemas/OrientationEnum'
+          $ref: '#/components/schemas/Orientation931Enum'
     DrawingPdfLink:
       type: object
       properties:
@@ -133872,7 +134340,7 @@ components:
           format: uuid
           readOnly: true
         shape:
-          $ref: '#/components/schemas/ShapeEnum'
+          $ref: '#/components/schemas/FloorPlanAreaShapeEnum'
         x:
           type: number
           format: double
@@ -133967,7 +134435,7 @@ components:
           format: uuid
           writeOnly: true
         shape:
-          $ref: '#/components/schemas/ShapeEnum'
+          $ref: '#/components/schemas/FloorPlanAreaShapeEnum'
         x:
           type: number
           format: double
@@ -134029,6 +134497,14 @@ components:
           format: uuid
           writeOnly: true
           nullable: true
+    FloorPlanAreaShapeEnum:
+      enum:
+      - rect
+      - polygon
+      type: string
+      description: |-
+        * `rect` - Rectangle
+        * `polygon` - Polygon
     FloorPlanDrawingUnitsRequest:
       type: object
       description: |-
@@ -139609,7 +140085,7 @@ components:
           default: a4
         orientation:
           allOf:
-          - $ref: '#/components/schemas/OrientationEnum'
+          - $ref: '#/components/schemas/Orientation931Enum'
           default: portrait
         cover:
           type: boolean
@@ -146509,7 +146985,7 @@ components:
           - $ref: '#/components/schemas/PaperEnum'
           default: a4
         orientation:
-          $ref: '#/components/schemas/OrientationEnum'
+          $ref: '#/components/schemas/Orientation931Enum'
         group_by:
           type: string
           nullable: true
@@ -146690,7 +147166,7 @@ components:
           format: uuid
           nullable: true
           description: 'Left out: whoever gets an alert now.'
-    OrientationEnum:
+    Orientation931Enum:
       enum:
       - landscape
       - portrait
@@ -146698,6 +147174,14 @@ components:
       description: |-
         * `landscape` - landscape
         * `portrait` - portrait
+    OrientationE5aEnum:
+      enum:
+      - horizontal
+      - vertical
+      type: string
+      description: |-
+        * `horizontal` - Horizontal
+        * `vertical` - Vertical
     OuiRange:
       type: object
       properties:
@@ -156117,6 +156601,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DinRailRequest'
+        ducts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetDuctRequest'
+        holes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetHoleRequest'
         description:
           type: string
         tag_ids:
@@ -156217,6 +156709,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DinRailTemplateRequest'
+        duct_templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetDuctTemplateRequest'
+        hole_templates:
+          type: array
+          items:
+            $ref: '#/components/schemas/CabinetHoleTemplateRequest'
         description:
           type: string
         tag_ids:
@@ -159621,7 +160121,7 @@ components:
           format: uuid
           writeOnly: true
         shape:
-          $ref: '#/components/schemas/ShapeEnum'
+          $ref: '#/components/schemas/FloorPlanAreaShapeEnum'
         x:
           type: number
           format: double
@@ -179812,14 +180312,14 @@ components:
           nullable: true
       required:
       - visible_groups
-    ShapeEnum:
+    Shape6a7Enum:
       enum:
-      - rect
-      - polygon
+      - round
+      - rectangular
       type: string
       description: |-
-        * `rect` - Rectangle
-        * `polygon` - Polygon
+        * `round` - Round
+        * `rectangular` - Rectangular
     SharedCredential:
       type: object
       description: |-
@@ -180117,6 +180617,20 @@ components:
       - end
       - start
       - team_id
+    Side6c8Enum:
+      enum:
+      - top
+      - bottom
+      - left
+      - right
+      - rear
+      type: string
+      description: |-
+        * `top` - Top
+        * `bottom` - Bottom
+        * `left` - Left
+        * `right` - Right
+        * `rear` - Rear
     Silence:
       type: object
       description: |-
@@ -191296,7 +191810,7 @@ components:
           default: a3
         orientation:
           allOf:
-          - $ref: '#/components/schemas/OrientationEnum'
+          - $ref: '#/components/schemas/Orientation931Enum'
           default: landscape
     _PickRequest:
       type: object
