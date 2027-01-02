@@ -103,6 +103,13 @@ export function rackFrameColor({
   return hovered ? FRAME_HOVER : FRAME_COLOR
 }
 
+/** Whether a rack under the pointer is drawn lighter. That is a hint for
+ * picking one among many. Close by, or with one rack on its page, it would
+ * only show the rack in a colour it does not have. */
+export function hoverLightens(tier: Tier, alone: boolean): boolean {
+  return !alone && tier !== "detail"
+}
+
 const NO_PATHWAYS: readonly ScenePathway[] = []
 
 /** A focus-ghosted rack (everything that is NOT the focused one). */
@@ -371,7 +378,7 @@ function RackInView({
   const look = rack.look ?? LEGACY_LOOK
   const frameColor = rackFrameColor({
     tint,
-    hovered: hovered && !ghosted,
+    hovered: hovered && !ghosted && hoverLightens(tier, engagedProp),
     base: rack.look ? look.colour : null,
   })
   const beacon = check ? (CHECK_COLOR[check] ?? null) : null

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CAPACITY_HEX } from "@/lib/rack-capacity"
 
-import { rackFrameColor } from "./rack-mesh"
+import { hoverLightens, rackFrameColor } from "./rack-mesh"
 import { roomStamp } from "./room-stamp"
 import { InvalidateOnToggle } from "./stage"
 
@@ -95,5 +95,12 @@ describe("a cabinet's body colour", () => {
   it("is painted steel with no colouring, as before", () => {
     expect(rackFrameColor({ tint: null, hovered: false })).toBe("#18181b")
     expect(rackFrameColor({ tint: null, hovered: true })).toBe("#3f3f46")
+  })
+
+  it("keeps its own colour under the pointer close by and on its page", () => {
+    expect(hoverLightens("far", false)).toBe(true)
+    expect(hoverLightens("mid", false)).toBe(true)
+    expect(hoverLightens("detail", false)).toBe(false)
+    expect(hoverLightens("far", true)).toBe(false)
   })
 })
