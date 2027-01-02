@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import * as THREE from "three"
 
 import { PANEL_MM } from "@/lib/faceplate-geometry"
+import { useLidsChoice } from "@/lib/lids-pref"
 
 import { doorKey } from "./door-state"
 import { useDeviceModel } from "./device-model"
@@ -591,6 +592,7 @@ export function RackKitShell({
 }) {
   const entry = useDeviceModel(kit.model_url)
   const scene = entry?.status === "ready" ? entry.scene : null
+  const lids = useLidsChoice()
   const built = useMemo(
     () =>
       scene
@@ -612,6 +614,7 @@ export function RackKitShell({
               depthM: kitSizeM(kit.depths_mm),
               pathways,
               covers,
+              lids,
               fills,
             }
           )
@@ -632,6 +635,7 @@ export function RackKitShell({
       shiftM,
       pathways,
       covers,
+      lids,
       fills,
     ]
   )
@@ -836,8 +840,21 @@ export interface BuildOptions {
   /** A manager's `:cover` (spec §14 v1.16): hidden while cables are
    * shown, see-through while they are ghosted, solid while hidden. */
   covers?: "hide" | "ghost" | "solid"
+  /** What the viewer chose with Lids: over both, but not a manager without. */
+  lids?: boolean | null
   /** The fill overlay's colour of a manager, by key. */
   fills?: ReadonlyMap<string, string> | null
+}
+
+/** How a kit manager's lid is drawn, as `lidShown` has it for the others. */
+export function kitLid(
+  lid: ScenePathway["lid"],
+  covers: "hide" | "ghost" | "solid",
+  chosen: boolean | null = null
+): "hide" | "ghost" | "solid" {
+  if (lid === "off") return "hide"
+  if (chosen != null) return chosen ? "solid" : "hide"
+  return lid === "on" ? "solid" : covers
 }
 
 /** Everything a kit-built rack draws, and what to dispose with it. */
@@ -1099,7 +1116,7 @@ export function buildKit(
       })
     }
     const cover = index.parts.find((q) => q.name === `${p.key}:cover`)
-    const lid = p.lid === "on" ? "solid" : p.lid === "off" ? "hide" : covers
+    const lid = kitLid(p.lid, covers, opts.lids)
     if (!cover || lid === "hide") continue
     // Modelled on its manager with the same stretch: placed as it is.
     for (const pm of cover.meshes) {

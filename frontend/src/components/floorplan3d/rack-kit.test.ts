@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest"
 import {
   buildKit,
   indexKit,
+  kitLid,
   kitReference,
   kitTarget,
   memberCopies,
@@ -801,5 +802,18 @@ describe("an open 4-post kit at its reference size", () => {
       base: "none" as const,
     }
     expect(wantedParts(wall, cab, "solid").has("base:panel")).toBe(true)
+  })
+})
+
+describe("the lid of a rack's own cable manager", () => {
+  it("follows Lids, but for a manager that has its lid off", () => {
+    expect(kitLid("", "hide", true)).toBe("solid")
+    expect(kitLid("on", "solid", false)).toBe("hide")
+    expect(kitLid("off", "solid", true)).toBe("hide")
+  })
+
+  it("is the manager's own until Lids is used", () => {
+    expect(kitLid("on", "hide")).toBe("solid")
+    expect(kitLid("", "ghost")).toBe("ghost")
   })
 })
