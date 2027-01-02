@@ -163,6 +163,8 @@ function CabinetFacts({
           outerWidth={cabinet.outer_width_mm}
           outerHeight={cabinet.outer_height_mm}
           rails={cabinet.rails.map((r) => ({ key: r.id, ...r }))}
+          ducts={cabinet.ducts.map((d) => ({ key: d.id, ...d }))}
+          holes={cabinet.holes.map((h) => ({ key: h.id, ...h }))}
           emptyText="No rails yet."
           railLabels={devices.length === 0}
         >

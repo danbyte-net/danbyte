@@ -2,13 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import type { ReactNode, RefObject } from "react"
 import { Minus, Move, Pencil, Plus } from "lucide-react"
 
-import type {
-  Cabinet,
-  CabinetSizes,
-  Device,
-  DinRail,
-  DinRailKey,
-} from "@/lib/api"
+import type { Cabinet, CabinetSizes, Device } from "@/lib/api"
 import {
   DEFAULT_PLATE_VIEW,
   defaultZoom,
@@ -36,7 +30,8 @@ import { CableTraceDialog } from "@/components/cable-trace-dialog"
 import { FaceplateLegend } from "@/components/device-faceplate"
 import type { PortTrace } from "@/components/device-faceplate"
 import { InterfaceTraceDialog } from "@/components/interface-trace-dialog"
-import { DinRailEditor } from "@/components/din-rail-editor"
+import { PlateEditor } from "@/components/plate-editor"
+import type { PlateParts } from "@/components/plate-editor"
 import { DrawingDisplayMenu } from "@/components/drawing-display-menu"
 import { BarIconButton } from "@/components/map-toolbar"
 import { SegmentedTabs } from "@/components/segmented-tabs"
@@ -53,7 +48,7 @@ const MODES: { value: PlateMode; label: string }[] = [
 const ASSUMED_COLUMN_PX = 480
 
 /** The mounting plate on a cabinet's or a cabinet type's Overview: drawn to
- * scale with its rails - and a cabinet's devices on them - plus "Edit rails"
+ * scale with its rails, ducts and holes - and a cabinet's devices on it - plus "Edit plate"
  * for whoever may change the parent. On a cabinet, **Arrange** lets whoever
  * may change devices move them about on the plate and save the lot.
  *
@@ -65,9 +60,9 @@ const ASSUMED_COLUMN_PX = 480
  * takes the drawing's place - the 3D view, which brings its own toolbar. */
 export function CabinetPlateSection({
   sizes,
-  rails,
+  parts,
   endpoint,
-  railKey,
+  template,
   editTitle,
   canEdit,
   devices,
@@ -77,10 +72,12 @@ export function CabinetPlateSection({
   scene,
 }: {
   sizes: CabinetSizes
-  rails: DinRail[]
+  /** What is fixed in it. */
+  parts: PlateParts
   /** The parent's detail endpoint, which the editor PATCHes. */
   endpoint: string
-  railKey: DinRailKey
+  /** The parent is a cabinet type: its parts are templates. */
+  template?: boolean
   /** The editor's title, naming the parent. */
   editTitle: string
   canEdit: boolean
@@ -88,13 +85,14 @@ export function CabinetPlateSection({
   devices?: Device[]
   /** The cabinet itself, whose devices Arrange moves. */
   cabinet?: Cabinet
-  /** More of the heading's controls, before Edit rails. */
+  /** More of the heading's controls, before Edit plate. */
   actions?: ReactNode
   /** First on the drawing's toolbar. */
   lead?: ReactNode
   /** Drawn instead of the plate, toolbar and all. */
   scene?: ReactNode
 }) {
+  const { rails, ducts, holes } = parts
   const [editing, setEditing] = useState(false)
   const { canDo } = useMe()
   const arrangement = useArrangement(cabinet, devices)
@@ -170,6 +168,9 @@ export function CabinetPlateSection({
       outerWidth={sizes.outer_width_mm}
       outerHeight={sizes.outer_height_mm}
       rails={rails.map((r) => ({ key: r.id, ...r }))}
+      ducts={ducts.map((d) => ({ key: d.id, ...d }))}
+      holes={holes.map((h) => ({ key: h.id, ...h }))}
+      ductLabels={railTags}
       emptyText="No rails yet."
       railLabels={!devices?.length && railTags}
       pxPerMm={pxPerMm}
@@ -223,7 +224,7 @@ export function CabinetPlateSection({
                   className="-my-1 h-6 px-2 text-xs"
                   onClick={() => setEditing(true)}
                 >
-                  <Pencil className="h-3 w-3" /> Edit rails
+                  <Pencil className="h-3 w-3" /> Edit plate
                 </Button>
               )}
             </>
@@ -368,14 +369,15 @@ export function CabinetPlateSection({
         onOpenChange={(o) => !o && setTrace(null)}
       />
       {canEdit && (
-        <DinRailEditor
+        <PlateEditor
           open={editing}
           onOpenChange={setEditing}
           endpoint={endpoint}
-          railKey={railKey}
+          template={template}
           title={editTitle}
           sizes={sizes}
-          rails={rails}
+          {...parts}
+          devices={devices}
         />
       )}
     </section>

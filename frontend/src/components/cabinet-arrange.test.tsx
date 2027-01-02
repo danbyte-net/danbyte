@@ -113,6 +113,8 @@ const K1 = {
   outer_width_mm: null,
   outer_height_mm: null,
   outer_depth_mm: null,
+  ducts: [],
+  holes: [],
   rails: [
     {
       id: "r1",
@@ -189,9 +191,8 @@ function renderPlate() {
     <QueryClientProvider client={qc}>
       <CabinetPlateSection
         sizes={K1}
-        rails={K1.rails}
+        parts={K1}
         endpoint="/api/cabinets/c1/"
-        railKey="rails"
         editTitle="Rails · K1"
         canEdit={false}
         devices={DEVICES}

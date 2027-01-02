@@ -12,15 +12,15 @@ millimetres and not in rack units. Find cabinets under **DCIM → Racks & cabine
 ## Add a cabinet
 
 1. Press **Add cabinet**. Fill in **Name** and **Site**.
-2. Pick a **Cabinet type** if you have one. It fills in the sizes and the rails.
+2. Pick a **Cabinet type** if you have one. It fills in the sizes, the rails, the wiring ducts and the cable holes.
 3. Otherwise fill in the size of the mounting plate. The outer size isn't needed, but it can't be smaller than the plate.
-4. Save, then add the [rails](#rails).
+4. Save, then add the [rails](#rails), [wiring ducts](#ducts) and [cable holes](#holes).
 
 You need *add* on cabinets at that site. A name can be used once at a site.
 
 ### Cabinet types {#cabinet-types}
 
-A cabinet type is a model of cabinet, with its sizes and rails. Add them under **DCIM → Racks & cabinets → Cabinet types**. New cabinets of the type get them.
+A cabinet type is a model of cabinet, with its sizes, rails, wiring ducts and cable holes. Add them under **DCIM → Racks & cabinets → Cabinet types**. New cabinets of the type get them.
 
 ### Cabinet roles {#cabinet-roles}
 
@@ -28,8 +28,8 @@ A cabinet role says what a cabinet is for and gives it a color. A type or role t
 
 ## Rails {#rails}
 
-1. On the cabinet's **Overview**, press **Edit rails**.
-2. Press **Add rail** and give it a label, a profile and a length.
+1. On the cabinet's **Overview**, press **Edit plate**.
+2. Under **Rails**, press **Add rail** and give it a label, a profile and a length.
 3. Drag it to its place. The arrow keys move it 1 mm, and ++shift++ makes it 10.
 4. Press **Save changes**.
 
@@ -43,10 +43,51 @@ A cabinet role says what a cabinet is for and gives it a color. A type or role t
 
 A rail must lie on the plate, and two can't overlap. A rail with devices on it can't be deleted or made shorter than they need. When you move a rail, its devices move with it.
 
-### Sync from type {#sync-from-type}
+## Wiring ducts {#ducts}
 
-When the cabinet type changes, choose **More → Sync from type** on the cabinet. It shows the sizes and rails that differ. It adds and moves rails, but never deletes one. A rail whose devices wouldn't fit any more is
-listed as *blocked* and left alone.
+A wiring duct is the channel that the cables lie in between the rails.
+
+1. Press **Edit plate** and open **Ducts**.
+2. Press **Add duct**. It goes in the first free strip between the rails.
+3. Drag it to its place. Near an edge, a rail or another duct it lines up by itself.
+4. Press **Save changes**.
+
+| Field | |
+|---|---|
+| **Direction** | **Horizontal** or **Vertical** |
+| **Left** and **Top** | The top left corner of the duct, from the top left corner of the plate |
+| **Length** | Along the duct |
+| **Width** and **Depth** | Across it on the plate, and how far it stands out |
+| **Slotted** | Slots in the walls. Off for a duct with solid walls |
+| **Lid** | The duct has a lid |
+
+A duct can't lie over a rail or a device. Two ducts can cross. A device can't be mounted where a duct is in the way.
+
+## Cable holes {#holes}
+
+A cable hole is where cables come into the cabinet.
+
+1. Press **Edit plate** and open **Holes**.
+2. Press **Add hole**. The first one is in the middle of the top, and the next ones go beside the last.
+3. Pick the **Side** and the **Shape**, and drag the hole to its place.
+4. Press **Save changes**.
+
+**Along** and **Across** go to the middle of the hole, on the outside of the cabinet. Left and right are as you see them from the front.
+
+| Side | Along | Across |
+|---|---|---|
+| **Top** and **Bottom** | From the left | From the back |
+| **Left** and **Right** | From the top | From the back |
+| **Rear** | From the left | From the top |
+
+A round hole has its diameter in **Width**. A hole must be inside its side, and two can't overlap. Give the cabinet its outer size first, because without it the size of the plate is used.
+
+On the plate, a hole is a dark notch in the edge of the cabinet. One at the rear is dashed.
+
+## Sync from type {#sync-from-type}
+
+When the cabinet type changes, choose **More → Sync from type** on the cabinet. It shows the sizes, rails, ducts and holes that differ. It adds and moves them, but never deletes one. A rail whose devices wouldn't fit any more, or a duct
+that would lie over a device, is listed as *blocked* and left alone.
 
 ## Mount a device {#mounting-devices}
 
@@ -92,7 +133,7 @@ Place the cabinet on a [floor plan](../features/floor-plans/equipment.md) like a
 
 | To | You need |
 |---|---|
-| Add, change or delete a cabinet and its rails | *add*, *change* or *delete* on cabinets |
+| Add, change or delete a cabinet and its rails, ducts and holes | *add*, *change* or *delete* on cabinets |
 | Mount or move devices | *change* on the devices |
 | Change types and roles | The same on cabinet types and cabinet roles. They are for the whole tenant |
 

@@ -31,6 +31,7 @@ import {
   snapFlush,
 } from "@/lib/din-geometry"
 import type { RailNeighbour } from "@/lib/din-geometry"
+import { ductNeighbours } from "@/lib/plate-parts"
 import { cn } from "@/lib/utils"
 import { CabinetDeviceBodies, nameLayout } from "@/components/cabinet-devices"
 import type { BodyLook, BodyMark } from "@/components/cabinet-devices"
@@ -155,7 +156,8 @@ export function CabinetPlacement({
   onPlace: (railId: string, offset: number | null) => void
 }) {
   const others = (devices ?? []).filter((d) => d.id !== deviceId)
-  const near = (id: string) => railNeighbours(others, id)
+  const near = (id: string) =>
+    withDucts(railNeighbours(others, id), cabinet, id, type)
   const width = type?.width_mm ?? null
 
   const rail = cabinet.rails.find((r) => r.id === railId) ?? null
@@ -239,6 +241,8 @@ export function PlatePlacer({
     | "outer_width_mm"
     | "outer_height_mm"
     | "rails"
+    | "ducts"
+    | "holes"
   >
   /** The devices drawn on the rails, where they are to go. */
   bodies: Device[]
@@ -382,7 +386,12 @@ export function PlatePlacer({
           outerWidth={box ? cabinet.outer_width_mm : null}
           outerHeight={box ? cabinet.outer_height_mm : null}
           rails={drawn}
+          ducts={cabinet.ducts.map((d) => ({ ...d, key: d.id }))}
+          holes={
+            box ? cabinet.holes.map((h) => ({ ...h, key: h.id })) : undefined
+          }
           railLabels={false}
+          ductLabels={railTags}
           emptyText="No rails."
           pxPerMm={pxPerMm}
           className={elevationClassName}
@@ -488,6 +497,22 @@ export function PlatePlacer({
       </div>
     </div>
   )
+}
+
+/** What is beside a device of `type` on a rail: the other devices, and the
+ * ducts its body would lie over. */
+export function withDucts(
+  devices: RailNeighbour[],
+  cabinet: Pick<Cabinet, "rails" | "ducts">,
+  railId: string,
+  type: PlacedType | null | undefined
+): RailNeighbour[] {
+  const rail = cabinet.rails.find((r) => r.id === railId)
+  return rail && cabinet.ducts.length
+    ? [...devices, ...ductNeighbours(cabinet.ducts, rail, type)].sort(
+        (a, b) => a.span[0] - b.span[0]
+      )
+    : devices
 }
 
 const spans = (neighbours: RailNeighbour[]) => neighbours.map((n) => n.span)

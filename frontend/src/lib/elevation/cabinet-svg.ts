@@ -1,8 +1,18 @@
-import type { Device, DeviceTypeMini, DinRail } from "@/lib/api"
+import type {
+  CabinetDuct,
+  CabinetHole,
+  Device,
+  DeviceTypeMini,
+  DinRail,
+} from "@/lib/api"
 import {
+  DUCT_LABEL_PX,
+  HOLE_NOTCH_PX,
   NAME_PX,
   RAIL_LABEL_PX,
   STRIP_PX,
+  ductTextAt,
+  ductWalls,
   nameLayout,
   plateView,
   railTagAt,
@@ -15,6 +25,7 @@ import { baselineAt, measureText } from "@/lib/diagram/measure"
 import type { Measure } from "@/lib/diagram/measure"
 import { PRINT, hex6, mix } from "@/lib/diagram/theme"
 import { band, deviceBody } from "@/lib/din-geometry"
+import { ductRect, holeRect } from "@/lib/plate-parts"
 import { cabinetPhotoBox, effectiveFrontCal } from "@/lib/photo-calibration"
 
 import { PhotoSymbols, svgDocument } from "./draw"
@@ -25,6 +36,9 @@ import type { InlinedPhoto } from "./photos"
 // it in Names and Images - built from the cabinet and its devices, never read
 // off the screen. It is the SVG export, the PNG (that SVG rasterised) and the
 // drawing on the PDF's sheet.
+//
+// Its wiring ducts are drawn with the slots of their walls, and its cable
+// holes as notches in the edge of the box, or dashed on the plate at the rear.
 //
 // The plate is drawn true to its millimetres, one px to the mm, inside its
 // box when the box's size is known; each rail is a band of its profile's
@@ -46,6 +60,8 @@ export interface ElevationCabinet {
   outer_width_mm: number | null
   outer_height_mm: number | null
   rails: readonly DinRail[]
+  ducts: readonly CabinetDuct[]
+  holes: readonly CabinetHole[]
   site?: { name: string } | null
   location?: { name: string } | null
 }
@@ -107,6 +123,9 @@ const INK = {
   plate: PRINT.tint,
   rail: mix(PRINT.subtle, PRINT.tint, 0.2),
   railEdge: mix(PRINT.subtle, PRINT.tint, 0.6),
+  duct: PRINT.wash,
+  ductWall: mix(PRINT.subtle, PRINT.tint, 0.5),
+  hole: mix(PRINT.text, PRINT.paper, 0.7),
 } as const
 
 /** The baseline that centres one line of `size` px text on `y`, as the
@@ -294,6 +313,71 @@ export function cabinetSvg(
       })
     )
   }
+  for (const d of cabinet.ducts) {
+    const box = ductRect(d)
+    plate.push(
+      rect(at(box), {
+        fill: INK.duct,
+        stroke: INK.railEdge,
+        "stroke-width": 1,
+      }),
+      el("path", {
+        // In plate mm, moved and scaled to the page.
+        d: ductWalls(d),
+        transform: `translate(${fmt(ox)} ${fmt(oy)}) scale(${fmt(k)})`,
+        fill: "none",
+        stroke: INK.ductWall,
+        "stroke-width": 0.75 / k,
+      })
+    )
+    const tag = railTags ? ductTextAt(d, px) : null
+    if (tag) {
+      const x = ox + tag.x * k
+      const y = oy + tag.y * k
+      plate.push(
+        text(d.label, {
+          x,
+          y: central(y, DUCT_LABEL_PX),
+          transform:
+            d.orientation === "vertical"
+              ? `rotate(90 ${fmt(x)} ${fmt(y)})`
+              : undefined,
+          "font-size": DUCT_LABEL_PX,
+          fill: PRINT.muted,
+        })
+      )
+    }
+  }
+  const holeSizes = {
+    inner_width_mm: w,
+    inner_height_mm: h,
+    outer_width_mm: cabinet.outer_width_mm,
+    outer_height_mm: cabinet.outer_height_mm,
+    outer_depth_mm: null,
+  }
+  for (const hole of cabinet.holes) {
+    const place = holeRect(hole, holeSizes, px(HOLE_NOTCH_PX))
+    const box = at(place)
+    const look =
+      hole.side === "rear"
+        ? {
+            fill: "none",
+            stroke: INK.hole,
+            "stroke-width": 1,
+            "stroke-dasharray": "4 3",
+          }
+        : { fill: INK.hole }
+    plate.push(
+      place.round
+        ? el("circle", {
+            cx: box.x + box.w / 2,
+            cy: box.y + box.h / 2,
+            r: box.w / 2,
+            ...look,
+          })
+        : rect(box, look)
+    )
+  }
   body.push(`<g id="${prefix}plate">${plate.join("")}</g>`)
 
   // The devices: photo or box, name, outline.
@@ -392,6 +476,16 @@ export function cabinetSvg(
     desc: [
       `Plate ${fmt(w)} × ${fmt(h)} mm`,
       `${cabinet.rails.length} rail${cabinet.rails.length === 1 ? "" : "s"}`,
+      ...(cabinet.ducts.length
+        ? [
+            `${cabinet.ducts.length} duct${cabinet.ducts.length === 1 ? "" : "s"}`,
+          ]
+        : []),
+      ...(cabinet.holes.length
+        ? [
+            `${cabinet.holes.length} hole${cabinet.holes.length === 1 ? "" : "s"}`,
+          ]
+        : []),
       `${onPlate.length} device${onPlate.length === 1 ? "" : "s"}`,
       look === "images" ? "Images" : "Names",
     ].join(" · "),

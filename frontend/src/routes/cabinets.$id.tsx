@@ -241,10 +241,9 @@ function CabinetOverview({ cabinet: c }: { cabinet: Cabinet }) {
         </div>
         <CabinetPlateSection
           sizes={c}
-          rails={c.rails}
+          parts={c}
           endpoint={`/api/cabinets/${c.id}/`}
-          railKey="rails"
-          editTitle={`Rails · ${c.name}`}
+          editTitle={`Plate · ${c.name}`}
           canEdit={canDo("cabinet", "change")}
           devices={devices}
           cabinet={c}

@@ -125,6 +125,8 @@ const K1: Cabinet = {
   outer_width_mm: null,
   outer_height_mm: null,
   outer_depth_mm: null,
+  ducts: [],
+  holes: [],
   rails: [
     {
       id: "r1",

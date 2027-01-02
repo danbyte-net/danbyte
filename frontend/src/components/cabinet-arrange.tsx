@@ -18,7 +18,11 @@ import {
 import { invalidateObjectQueries } from "@/lib/save-object"
 import { useMe } from "@/lib/use-me"
 import type { BodyLook, BodyMark } from "@/components/cabinet-devices"
-import { PlatePlacer, railRefusal } from "@/components/cabinet-placement"
+import {
+  PlatePlacer,
+  railRefusal,
+  withDucts,
+} from "@/components/cabinet-placement"
 import type { FreeSpot, PlateNote } from "@/components/cabinet-placement"
 import { AssignDeviceDialog } from "@/components/cabinet-rail-actions"
 import { LeaveGuardDialog } from "@/components/leave-guard-dialog"
@@ -88,7 +92,14 @@ export function useArrangement(
         d.din_offset_mm,
         d.device_type.width_mm ?? 0,
         r.length_mm,
-        railNeighbours(pending, r.id, d.id)
+        cabinet
+          ? withDucts(
+              railNeighbours(pending, r.id, d.id),
+              cabinet,
+              r.id,
+              d.device_type
+            )
+          : []
       )
     if (why) clashes[d.id] = why
   }
@@ -276,7 +287,13 @@ export function ArrangePlate({
   const rail = picked?.din_rail
     ? cabinet.rails.find((r) => r.id === picked.din_rail?.id)
     : undefined
-  const near = (railId: string) => railNeighbours(a.pending, railId, a.picked)
+  const near = (railId: string) =>
+    withDucts(
+      railNeighbours(a.pending, railId, a.picked),
+      cabinet,
+      railId,
+      picked?.device_type
+    )
   const spot =
     rail && picked?.din_offset_mm != null
       ? { rail, offset: picked.din_offset_mm }

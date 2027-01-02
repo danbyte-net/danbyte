@@ -165,6 +165,54 @@ describe("cabinetSvg", () => {
     expect(texts(doc.getElementById("cb-plate")!)).toEqual(["No rails yet."])
   })
 
+  it("draws the ducts with their slots, and the holes in the sides", () => {
+    const duct = {
+      id: "d1",
+      label: "D1",
+      orientation: "horizontal" as const,
+      x_mm: 0,
+      y_mm: 160,
+      length_mm: 500,
+      width_mm: 40,
+      depth_mm: 60,
+      slotted: true,
+      lid: true,
+    }
+    const hole = {
+      id: "h1",
+      label: "H1",
+      side: "top" as const,
+      shape: "round" as const,
+      along_mm: 280,
+      across_mm: 100,
+      width_mm: 40,
+      height_mm: null,
+    }
+    const svg = cabinetSvg(
+      {
+        ...cabinet,
+        ducts: [duct],
+        holes: [hole, { ...hole, id: "h2", side: "rear", across_mm: 600 }],
+      },
+      devices,
+      opts()
+    )
+    const doc = parse(svg)
+    const p = plateAt(doc)
+    const plate = doc.getElementById("cb-plate")!
+    expect(texts(plate)).toEqual(["D1"])
+    // A tick in both walls at each of the 39 slots inside 500 mm.
+    const walls = plate.getElementsByTagName("path")[0].getAttribute("d")!
+    expect(walls.match(/M/g)).toHaveLength(78)
+    // The top one a notch in the box's edge, 30 mm over the plate's.
+    const notch = [...plate.getElementsByTagName("rect")].at(-1)!
+    expect(num(notch, "x") - p.x).toBeCloseTo(280 - 30 - 20, 6)
+    expect(num(notch, "y") - p.y).toBeCloseTo(-30, 6)
+    const rear = plate.getElementsByTagName("circle")[0]
+    expect(num(rear, "cy") - p.y).toBeCloseTo(600 - 30, 6)
+    expect(svg).toContain("1 duct · 2 holes")
+  })
+
   it("asks for the photos it shows, at the width it draws them", () => {
     expect(cabinetPhotoRequests(cabinet, devices, { look: "names" })).toEqual(
       new Map()

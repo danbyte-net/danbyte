@@ -416,7 +416,8 @@ def place(rail, device_type, offset, *, exclude=None) -> Decimal:
             raise ValidationError({"din_offset_mm": f"Overlaps {d.name} at {mm(start)}-{mm(end)} mm."})
     for duct, start, end in ducts:
         if _overlaps((offset, offset + width), (start, end)):
-            raise ValidationError({"din_offset_mm": f"Overlaps duct {duct.label}."})
+            raise ValidationError({"din_offset_mm": f"Overlaps duct {duct.label} at "
+                                                    f"{mm(start)}-{mm(end)} mm."})
     return offset
 
 

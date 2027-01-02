@@ -240,13 +240,13 @@ class DevicesBesideDuctsTests(DinMountingTestCase):
         self.ducts(standing("A", 100, 0, 70))       # above the rail's band, 100-140 across
         r = self.mount("plc-1", self.r1, 50)
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.json(), {"din_offset_mm": ["Overlaps duct A."]})
+        self.assertEqual(r.json(), {"din_offset_mm": ["Overlaps duct A at 100-140 mm."]})
         self.assertEqual(self.mount("a", self.r1).json()["din_offset_mm"], 0.0)
         self.assertEqual(self.mount("b", self.r1).json()["din_offset_mm"], 140.0)
         # A device of 80 mm reaches up to 60, and the duct down to 70.
         self.assertEqual(
             self.mount("c", self.r1, 95, dtype=self.relay).json(),
-            {"din_offset_mm": ["Overlaps duct A."]})
+            {"din_offset_mm": ["Overlaps duct A at 100-140 mm."]})
 
     def test_arranging_minds_the_ducts(self):
         a = self.mount("a", self.r1, 0).json()
