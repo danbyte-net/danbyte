@@ -448,6 +448,18 @@ export function frameBox(
   return { target: centre, position: add(centre, scale(back, dist)) }
 }
 
+/** Whether two views are the same but for a rounding: what tells a second
+ * Fit all from the first. */
+export function sameSpot(
+  a: { position: Vec3; target: Vec3 },
+  b: { position: Vec3; target: Vec3 }
+): boolean {
+  const eps = Math.max(len(sub(b.position, b.target)) * 0.01, 1e-3)
+  return (
+    len(sub(a.position, b.position)) < eps && len(sub(a.target, b.target)) < eps
+  )
+}
+
 /** Seconds a fly-to takes: about 0.3 s, longer hops a little longer,
  * never sluggish. */
 export function flyDuration(travel: number): number {

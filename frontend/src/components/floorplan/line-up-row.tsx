@@ -1,3 +1,5 @@
+import { cn } from "@/lib/utils"
+import { BESIDE_LEVELS } from "./level-mode"
 import { useMemo, useState } from "react"
 import { Rows3 } from "lucide-react"
 
@@ -176,7 +178,10 @@ export function LineUpCard({
       role="dialog"
       aria-label="Line up row"
       data-part="line-up"
-      className="pointer-events-auto absolute top-3 left-3 z-20 grid w-72 gap-3 rounded-lg border border-border bg-popover p-3 text-sm shadow-md"
+      className={cn(
+        BESIDE_LEVELS,
+        "pointer-events-auto absolute top-3 z-20 grid w-72 gap-3 rounded-lg border border-border bg-popover p-3 text-sm shadow-md"
+      )}
       onSubmit={(e) => {
         e.preventDefault()
         if (!plan.blocked && !gapOff && plan.changed.length) apply()

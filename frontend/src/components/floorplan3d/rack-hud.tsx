@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { BESIDE_LEVELS } from "@/components/floorplan/level-mode"
 import type { FloorPlanLiveState, Rack } from "@/lib/api"
 import { CapacityBar } from "@/components/cells/capacity-bar"
 import { ColorBadge } from "@/components/cells/color-badge"
@@ -70,7 +71,8 @@ export function RackHud({
   return (
     <div
       className={cn(
-        "absolute top-3 left-3 w-max max-w-[calc(100%-1.5rem)] min-w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        BESIDE_LEVELS,
+        "absolute top-3 w-max max-w-[calc(100%-1.5rem)] min-w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
         className
       )}
     >

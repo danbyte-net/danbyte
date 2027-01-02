@@ -25,6 +25,7 @@ import type {
   Cable,
   FacePorts,
   FloorPlanLiveState,
+  FloorPlanFloor,
   FloorPlanStack,
   ImagePortMarker,
   InventoryItemRow,
@@ -46,6 +47,7 @@ import { CameraModeToggle } from "@/components/camera-mode-toggle"
 import { BarButton, BarIconButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 import { cn } from "@/lib/utils"
+import { BESIDE_LEVELS } from "@/components/floorplan/level-mode"
 import { Checkbox } from "@/components/ui/checkbox"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
@@ -94,7 +96,13 @@ import { ViewMenu } from "./view-menu"
 import { WalkControls } from "./walk-legend"
 import { WalkOverlay, WalkRig } from "./walk-rig"
 import { setWalkLegend, useWalkLegend } from "./walk-store"
-import { areaBox, planBounds, smallestArea, wallBox } from "./focus-boxes"
+import {
+  areaBox,
+  floorFootprint,
+  planBounds,
+  smallestArea,
+  wallBox,
+} from "./focus-boxes"
 import type { FocusBox } from "./focus-boxes"
 import { doorKey, setDoorOpen } from "./door-state"
 import { boxViewpoint, objectViewpoint } from "./object-viewpoint"
@@ -131,7 +139,6 @@ import { planTexts } from "./plan-text"
 import type { PlanTextShow } from "./plan-text"
 import { createPlanTextBus } from "./plan-text-bus"
 import { PlanTextDriver, PlanTextLayer } from "./plan-text-layer"
-import { LevelPlanText } from "./level-plan-text"
 import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
@@ -143,9 +150,14 @@ import { MountsLayer } from "./mount-hardware"
 import { cameraEyes, hungView } from "./mount-pose"
 import { TrayBaskets } from "./tray-mesh"
 import { WallMesh } from "./wall-mesh"
-import { useScene } from "./use-scene"
+import { sceneKey, useScene } from "./use-scene"
 import { BuildingLevels, RiserRuns, Roofline, Slab } from "./building"
-import { levelsBounds, placeLevels } from "./building-math"
+import {
+  gridBox,
+  levelsBounds,
+  lowestFloor,
+  placeLevels,
+} from "./building-math"
 import { ExplodeDriver } from "./level-explode-3d"
 import { ManagerHud } from "./manager-hud"
 import { CableStores, useNaturalWays, usePortCable } from "./natural-cables"
@@ -183,6 +195,8 @@ import {
 
 const NO_AREAS: AreaShape[] = []
 const NO_LABELS: LabelShape[] = []
+
+type Spot = [number, number, number]
 
 /** The building around the active level of an aligned floor plan. */
 export interface Building3D {
@@ -476,6 +490,7 @@ export default function FloorScene3D({
   /** An opened tray: near rail dropped in 3D, contents listed in the HUD. */
   const [traySel, setTraySel] = useState<string | null>(null)
   const flyToRef = useRef<FlyToRequest | null>(null)
+  const openingRef = useRef<{ position: Spot; target: Spot } | null>(null)
   // The camera's framing calls (frame a box, fit the whole plan).
   const navRef = useRef<NavApi | null>(null)
   const panelPlace = useRoomActionsPlace()
@@ -517,6 +532,16 @@ export default function FloorScene3D({
     label: string
     ids: Set<string>
   } | null>(null)
+  // Another floor: what was picked, isolated or focused belongs to the last.
+  const [onPlan, setOnPlan] = useState(planId)
+  if (onPlan !== planId) {
+    setOnPlan(planId)
+    setSelection(null)
+    setIsolation(null)
+    setTraySel(null)
+    setStructSel(null)
+    setFocusOn(false)
+  }
   // Which face the camera last framed for the selected rack - the HUD's
   // front↔rear flip toggles it.
   const [viewSide, setViewSide] = useState<"front" | "rear">("front")
@@ -1159,13 +1184,29 @@ export default function FloorScene3D({
     (t) => t.cabinet && !hiddenTileIds?.has(t.id)
   )
   const diag = Math.max(w, d)
-  // The building: the levels on show, for the camera's opening view - at
-  // explode 0, so the explode never moves the orbit target. Fit all (0)
-  // reads the spread as it stands.
-  const buildingBounds = levelsBounds(levels, w, d)
-  const fitBounds = buildingBounds
-    ? () => levelsBounds(levels, w, d, explodeStore?.get() ?? 0)
+  // A building is framed by what stands on the levels on show, as far as
+  // they are loaded; a second Fit all takes in the whole grid. Both read the
+  // spread as it stands.
+  const shownFootprint = (f: FloorPlanFloor) => {
+    const s =
+      f.id === planId ? data : qc.getQueryData<ScenePayload>(sceneKey(f.id))
+    return s ? floorFootprint(s, hiddenTileIds) : null
+  }
+  const stacked = !!building && levels.length > 1
+  const spread = () => explodeStore?.get() ?? 0
+  const wholeBounds = () => levelsBounds(levels, gridBox, spread())
+  const fitBounds = stacked
+    ? () => levelsBounds(levels, shownFootprint, spread()) ?? wholeBounds()
     : planBounds(plan)
+  // Where the camera is put first, and what it looks at. In a building once
+  // and for all: another level or mode leaves the view where it is.
+  const opening = openingRef.current ?? {
+    position: stacked
+      ? ([w / 2 + 0.55, 1.4, d / 2 + 0.45] as Spot)
+      : ([w / 2 + diag * 0.55, diag * 0.6, d + diag * 0.45] as Spot),
+    target: [w / 2, 0.8, d / 2] as Spot,
+  }
+  openingRef.current = stacked ? opening : null
   const activeLevel = levels.find((l) => l.look === "active")
   const roofLevel =
     building?.mode === "upto" && activeLevel
@@ -1391,36 +1432,38 @@ export default function FloorScene3D({
           ? focusAction
           : null
 
+  // A click into nothing - or, in a building, on empty floor: that one stops
+  // at the floor, or it would reach the level below.
+  const clickEmpty = () => {
+    clearMarks()
+    edit?.onSelect(null)
+    setConnecting(null)
+    // Focus follows the selection: both end.
+    setFocusOn(false)
+  }
+  const inBuilding = !!building && levels.length > 1 && building.mode !== "only"
+
   return (
     // data-floor-canvas: a click in the room is the room's to interpret, as
     // on the 2D canvas - the pinned tile popover does not dismiss on it.
     <div className="relative h-full min-h-0 w-full" data-floor-canvas="">
       <Stage
+        // Another building opens on its own view.
+        key={stacked ? building.stack.id : undefined}
         quality={rq}
         camera={{
-          // A building opens framed whole, from further out and above.
-          position: buildingBounds
-            ? [
-                w / 2 + diag * 0.75,
-                buildingBounds.max[1] + diag * 0.55,
-                d + diag * 0.7,
-              ]
-            : [w / 2 + diag * 0.55, diag * 0.6, d + diag * 0.45],
+          position: opening.position,
           far: diag * 10 + 50,
         }}
         lights={roomLights(w, d, diag)}
         controls={{
-          target: buildingBounds
-            ? [
-                w / 2,
-                (buildingBounds.min[1] + buildingBounds.max[1]) / 2,
-                d / 2,
-              ]
-            : [w / 2, 0.8, d / 2],
+          target: opening.target,
           maxDistance: diag * 8 + 20,
           requestRef: flyToRef,
           navRef,
           bounds: fitBounds,
+          whole: stacked ? wholeBounds : undefined,
+          lowest: stacked ? () => lowestFloor(levels, spread()) : undefined,
           view,
           insetRight: panelInset,
           solids: wallsShown,
@@ -1428,6 +1471,7 @@ export default function FloorScene3D({
         // Every view setting, the racks' tints among them: a change the
         // demand frameloop doesn't see would leave the old picture.
         stamp={roomStamp({
+          levels: building?.mode,
           showWalls,
           showCables,
           showCeiling,
@@ -1452,13 +1496,7 @@ export default function FloorScene3D({
           ].join(),
         })}
         invalidateRef={invalidateRef}
-        onPointerMissed={() => {
-          clearMarks()
-          edit?.onSelect(null)
-          setConnecting(null)
-          // Focus follows the selection - a click into nothing ends both.
-          setFocusOn(false)
-        }}
+        onPointerMissed={clickEmpty}
       >
         <RoomContexts
           stacks={stackScene}
@@ -1472,16 +1510,23 @@ export default function FloorScene3D({
             ceiling={showCeiling}
             drawingFloor={drawingFloor}
             muted={muteBackground}
-            slab={!(building && levels.length > 1 && building.mode !== "only")}
+            slab={!inBuilding}
+            onFloor={inBuilding ? clickEmpty : undefined}
             lifted={liftedPads}
           />
-          {building && levels.length > 1 && building.mode !== "only" && (
+          {inBuilding && (
             <>
-              <Slab scene={data} sink lifted={liftedPads} />
+              <Slab
+                scene={data}
+                sink
+                lifted={liftedPads}
+                onClick={clickEmpty}
+              />
               <BuildingLevels
                 levels={levels}
                 explode={explodeStore}
                 onGo={building.onGoLevel}
+                onEmpty={clickEmpty}
                 ghostWalls={showCables}
                 muted={muteBackground}
               />
@@ -1823,21 +1868,6 @@ export default function FloorScene3D({
             readable={readableNames}
             walls={sceneData?.walls}
           />
-          {building &&
-            levels.length > 1 &&
-            building.mode !== "only" &&
-            levels
-              .filter((lv) => lv.look === "solid")
-              .map((lv) => (
-                <LevelPlanText
-                  key={`text-${lv.floor.id}`}
-                  placement={lv}
-                  explode={explodeStore}
-                  bus={textBus}
-                  show={textShow}
-                  readable={readableNames}
-                />
-              ))}
           {readableNames && (
             <ReadableNames3D
               textBus={textBus}
@@ -2296,7 +2326,12 @@ function TrayHud({
   )
   if (!tray) return null
   return (
-    <div className="absolute top-3 left-3 w-96 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
+    <div
+      className={cn(
+        BESIDE_LEVELS,
+        "absolute top-3 w-96 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur"
+      )}
+    >
       <div className="flex items-center gap-2">
         {tray.color && (
           <span
@@ -2429,7 +2464,12 @@ function CableHud({ planId, cableId }: { planId: string; cableId: string }) {
     </div>
   )
   return (
-    <div className="absolute top-3 left-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
+    <div
+      className={cn(
+        BESIDE_LEVELS,
+        "absolute top-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur"
+      )}
+    >
       {!c ? (
         <Loading className="min-h-16" />
       ) : (

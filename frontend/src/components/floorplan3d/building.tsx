@@ -8,7 +8,7 @@ import { useTheme } from "@/components/theme-provider"
 import { mutesBasemap } from "@/components/floorplan/background-look"
 
 import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
-import { slabOutline } from "./building-math"
+import { inWorld, slabOutline } from "./building-math"
 import type { LevelPlacement } from "./building-math"
 import { useCablePaths } from "./cable-trace-3d"
 import { ExplodedGroup, ExplodeStretch } from "./level-explode-3d"
@@ -35,8 +35,10 @@ import type { ScenePayload, SceneTile } from "./world"
  * A level below draws simplified - slab, walls and its racks, cabinets and
  * devices as plain boxes - and an upper one in "All" as a ghost: outlines
  * only, contents hidden. Each level loads its own scene, lazily and cached
- * (the same query its own 3D view uses). A click on another level makes it
- * the active one (`onGo`, with the tile clicked to fly to). With
+ * (the same query its own 3D view uses). A click on an object of another
+ * level makes that level the active one (`onGo`) and flies to the object.
+ * Its floor and walls never do (`onEmpty`), and a ghost takes no pointer at
+ * all: what stands behind it gets the click. With
  * `ghostWalls` (cables shown) a level below draws its walls see-through,
  * so the runs climbing its shafts read. `levels` sit at explode 0; each
  * level's group rides the eased `explode` (level-explode-3d.tsx).
@@ -45,12 +47,15 @@ export function BuildingLevels({
   levels,
   explode = null,
   onGo,
+  onEmpty,
   ghostWalls = false,
   muted = true,
 }: {
   levels: LevelPlacement[]
   explode?: ExplodeStore | null
-  onGo: (floorId: string, tileId?: string) => void
+  onGo: (floorId: string, tileId: string) => void
+  /** The floor or a wall of another level clicked: a click on nothing. */
+  onEmpty: () => void
   ghostWalls?: boolean
   /** Display > Muted background, as the active level draws it (a
    * satellite map is never muted). */
@@ -70,6 +75,7 @@ export function BuildingLevels({
             <OtherLevel
               placement={lv}
               onGo={onGo}
+              onEmpty={onEmpty}
               ghostWalls={ghostWalls}
               muted={muted}
             />
@@ -83,27 +89,33 @@ export function BuildingLevels({
 function OtherLevel({
   placement,
   onGo,
+  onEmpty,
   ghostWalls,
   muted,
 }: {
   placement: LevelPlacement
-  onGo: (floorId: string, tileId?: string) => void
+  onGo: (floorId: string, tileId: string) => void
+  onEmpty: () => void
   ghostWalls: boolean
   muted: boolean
 }) {
   const scene = useScene(placement.floor.id)
   if (!scene.data) return null
   return placement.look === "ghost" ? (
-    <GhostLevel scene={scene.data} onClick={() => onGo(placement.floor.id)} />
+    <GhostLevel scene={scene.data} />
   ) : (
     <SimpleLevel
       scene={scene.data}
       ghostWalls={ghostWalls}
       muted={muted}
-      onClick={(tileId) => onGo(placement.floor.id, tileId)}
+      onObject={(tileId) => onGo(placement.floor.id, tileId)}
+      onEmpty={onEmpty}
     />
   )
 }
+
+/** Out of the pointer's way: clicks, and the camera's own rays. */
+const NO_RAYCAST = () => null
 
 const NONE: readonly RaisedRegion<unknown>[] = []
 
@@ -122,6 +134,7 @@ export function Slab({
   lifted?: readonly RaisedRegion<unknown>[]
   /** Just under the floor: the active level's room draws its own. */
   sink?: boolean
+  /** Left out, the slab takes no pointer. */
   onClick?: () => void
 }) {
   const look = roomLook(useTheme().theme === "dark")
@@ -152,6 +165,7 @@ export function Slab({
     <mesh
       geometry={geom}
       receiveShadow
+      raycast={onClick ? undefined : NO_RAYCAST}
       onClick={
         onClick
           ? (e) => {
@@ -213,12 +227,14 @@ function SimpleLevel({
   scene,
   ghostWalls,
   muted,
-  onClick,
+  onObject,
+  onEmpty,
 }: {
   scene: ScenePayload
   ghostWalls: boolean
   muted: boolean
-  onClick: (tileId?: string) => void
+  onObject: (tileId: string) => void
+  onEmpty: () => void
 }) {
   const { plan } = scene
   const dark = useTheme().theme === "dark"
@@ -232,7 +248,7 @@ function SimpleLevel({
   const [mapW, mapD] = cellToWorld(plan, plan.grid_width, plan.grid_height)
   return (
     <group>
-      <Slab scene={scene} onClick={() => onClick()} />
+      <Slab scene={scene} onClick={onEmpty} />
       {/* The building's base map lies on the ground level's slab (the
           server sends it for that level only). */}
       {plan.base_map && (
@@ -244,6 +260,7 @@ function SimpleLevel({
           muted={muted && mutesBasemap(plan.basemap)}
           dark={dark}
           under
+          onClick={onEmpty}
         />
       )}
       {(scene.walls ?? []).map((w) => (
@@ -252,6 +269,7 @@ function SimpleLevel({
           plan={plan}
           wall={w}
           mode={ghostWalls ? "ghost" : "solid"}
+          onPick={(frame) => !frame && onEmpty()}
         />
       ))}
       {boxes.map(({ t, box }) => (
@@ -262,7 +280,7 @@ function SimpleLevel({
           castShadow
           onClick={(e) => {
             e.stopPropagation()
-            onClick(t.id)
+            onObject(t.id)
           }}
         >
           <boxGeometry args={box!.size} />
@@ -273,15 +291,9 @@ function SimpleLevel({
   )
 }
 
-/** An upper level in "All": its slab and walls as outlines, a faint slab
- * to click. Nothing that stands on it. */
-function GhostLevel({
-  scene,
-  onClick,
-}: {
-  scene: ScenePayload
-  onClick: () => void
-}) {
+/** An upper level in "All": its slab and walls as outlines, nothing that
+ * stands on it. It lies over the active level, so it takes no pointer. */
+function GhostLevel({ scene }: { scene: ScenePayload }) {
   const look = roomLook(useTheme().theme === "dark")
   const { plan } = scene
   const lines = useMemo(() => {
@@ -300,12 +312,13 @@ function GhostLevel({
   }, [plan, scene.walls])
   return (
     <group>
-      <Slab scene={scene} opacity={0.08} onClick={onClick} />
+      <Slab scene={scene} opacity={0.08} />
       {lines.map((pts, i) =>
         pts.length >= 2 ? (
           <Line
             key={i}
             points={pts}
+            raycast={NO_RAYCAST}
             color={look.wallEdge}
             lineWidth={1}
             transparent
@@ -348,6 +361,7 @@ export function Roofline({
     >
       <Line
         points={pts}
+        raycast={NO_RAYCAST}
         color={look.wallEdge}
         lineWidth={1}
         dashed
@@ -370,10 +384,8 @@ function toWorld(
   h: number
 ): V3 {
   const [x, z] = cellToWorld(plan, p[0], p[1])
-  const c = Math.cos(lv.rotY)
-  const s = Math.sin(lv.rotY)
-  // three.js rotation.y: x' = x cos + z sin, z' = -x sin + z cos.
-  return [lv.x + x * c + z * s, lv.y + h, lv.z - x * s + z * c]
+  const [wx, wz] = inWorld(lv, x, z)
+  return [wx, lv.y + h, wz]
 }
 
 /** The height (m) a stored leg runs at: its first tray's, its own, else

@@ -17,6 +17,7 @@ import {
   panOffset,
   panPlaneNormal,
   rayPlane,
+  sameSpot,
   targetAtDepth,
   viewDirection,
   wheelNotches,
@@ -30,6 +31,22 @@ const unit3 = (a: Vec3): [number, number, number] => {
   const l = Math.hypot(a[0], a[1], a[2])
   return [a[0] / l, a[1] / l, a[2] / l]
 }
+
+describe("sameSpot - a second Fit all, or the first", () => {
+  const fit = { position: [0, 30, 40] as Vec3, target: [0, 0, 0] as Vec3 }
+
+  it("is the same view but for a rounding", () => {
+    expect(
+      sameSpot({ position: [0, 30.1, 40], target: [0, 0.1, 0] }, fit)
+    ).toBe(true)
+    expect(sameSpot({ position: [0, 28, 38], target: [0, 0, 0] }, fit)).toBe(
+      false
+    )
+    expect(sameSpot({ position: [0, 30, 40], target: [3, 0, 0] }, fit)).toBe(
+      false
+    )
+  })
+})
 
 describe("wheelNotches", () => {
   it("one mouse tick is one notch, in is negative", () => {

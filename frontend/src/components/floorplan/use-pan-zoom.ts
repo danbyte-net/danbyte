@@ -165,9 +165,21 @@ export function usePanZoom(initial: Transform = { x: 40, y: 40, k: 1 }) {
     [t]
   )
 
+  /** Let the zoom out as far as a w×h world needs it. */
+  const limitTo = useCallback(
+    (svg: SVGSVGElement | null, w: number, h: number) => {
+      const rect = svg?.getBoundingClientRect()
+      if (!rect?.width || !rect.height) return
+      minZoom.current = minZoomFor(
+        Math.min((rect.width - 64) / w, (rect.height - 64) / h)
+      )
+    },
+    []
+  )
+
   /** Fit a w×h world box (its corner at x0, y0) into the container with a
    * margin - eased with `animate` (a double-click on empty plan, 0 or
-   * Home). */
+   * Home). Returns the view it goes to. */
   const fitTo = useCallback(
     (
       svg: SVGSVGElement | null,
@@ -177,9 +189,9 @@ export function usePanZoom(initial: Transform = { x: 40, y: 40, k: 1 }) {
       x0 = 0,
       y0 = 0
     ) => {
-      if (!svg) return
+      if (!svg) return null
       const rect = svg.getBoundingClientRect()
-      if (!rect.width || !rect.height) return
+      if (!rect.width || !rect.height) return null
       const fit = Math.min((rect.width - 64) / w, (rect.height - 64) / h)
       minZoom.current = minZoomFor(fit)
       const k = Math.min(MAX_ZOOM, Math.max(minZoom.current, fit))
@@ -193,6 +205,7 @@ export function usePanZoom(initial: Transform = { x: 40, y: 40, k: 1 }) {
         stopAnim()
         setT(to)
       }
+      return to
     },
     [animateTo, stopAnim]
   )
@@ -262,6 +275,7 @@ export function usePanZoom(initial: Transform = { x: 40, y: 40, k: 1 }) {
     endPan,
     toWorld,
     fitTo,
+    limitTo,
     animateTo,
     pinchDown,
     pinchMove,

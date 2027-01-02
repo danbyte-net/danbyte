@@ -10,6 +10,7 @@ import type {
   FloorPlanTray,
   FloorPlanWall,
 } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
@@ -24,7 +25,9 @@ import type { CableRoute, CableStub } from "./cable-draw"
 import { CablePopover, useCablePopover } from "./cable-popover"
 import { CanvasHints } from "./canvas-hints"
 import { FloorCanvas, tileIsZone } from "./floor-canvas"
+import { BESIDE_LEVELS } from "./level-mode"
 import type { OnionSkin } from "./onion-layer"
+import type { BuildingView } from "./building-frame"
 import type {
   FloorCanvasApi,
   FloorCanvasProps,
@@ -123,6 +126,7 @@ export function PlanCanvas({
   onOpenCable,
   outline,
   onion = null,
+  building,
   filter,
 }: {
   /** The plan's filter: the tiles and areas it keeps (null: off), Hide
@@ -135,6 +139,8 @@ export function PlanCanvas({
   }
   /** Another level of an aligned floor plan, faintly under this one. */
   onion?: OnionSkin | null
+  /** A level of a building: what its view opens on and keeps. */
+  building?: BuildingView | null
   /** A cable clicked: its panel opens and it is traced; null clears. */
   onOpenCable: (cableId: string | null) => void
   /** Edit, the Detect outline tool in hand: its picks, preview and card. */
@@ -301,6 +307,7 @@ export function PlanCanvas({
       <FloorCanvas
         plan={plan}
         onion={onion}
+        building={building}
         tiles={shownTiles}
         selectedId={selectedId}
         editable={canEdit}
@@ -561,7 +568,12 @@ export function PlanCanvas({
       {overlays}
       {cad.drawing?.status === "ready" &&
         (cadSource.mode === "image" || cadSource.error) && (
-          <div className="pointer-events-none absolute top-3 left-3 z-10">
+          <div
+            className={cn(
+              BESIDE_LEVELS,
+              "pointer-events-none absolute top-3 z-10"
+            )}
+          >
             <Badge variant={cadSource.error ? "destructive" : "secondary"}>
               {cadSource.error
                 ? cadSource.error

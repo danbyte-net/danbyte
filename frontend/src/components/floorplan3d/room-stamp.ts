@@ -9,6 +9,7 @@ import { tintStamp } from "@/components/floorplan/tile-paint"
  * stamp).
  */
 export function roomStamp({
+  levels = "",
   showWalls,
   showCables,
   showCeiling,
@@ -26,6 +27,8 @@ export function roomStamp({
   readableCallouts = true,
   planText = "",
 }: {
+  /** Which levels of a building are drawn. */
+  levels?: string
   showWalls: boolean
   showCables: boolean
   showCeiling: boolean
@@ -49,6 +52,7 @@ export function roomStamp({
   planText?: string
 }): string {
   return [
+    levels,
     showWalls,
     showCables,
     showCeiling,

@@ -17,13 +17,11 @@ import { cn } from "@/lib/utils"
 
 import { ANIMATE_LEVELS_MS, nextAnimateTarget } from "./level-explode"
 import type { ExplodeStore } from "./level-explode"
+import type { LevelMode } from "./level-mode"
 import { elevationLabel } from "./levels"
 
 /** Which other level the 2D onion skin draws under this one. */
 export type OnionSide = "off" | "below" | "above"
-/** What the 3D building draws: every level (upper ones ghosted), the levels
- * up to the active one, or the active one only. */
-export type LevelMode = "all" | "upto" | "only"
 
 /** The levels of an aligned floor plan, roof at the top and basements at
  * the bottom, each with its elevation - in place of the floor tabs. In 2D
@@ -55,15 +53,13 @@ export function LevelPanel({
   const levels: FloorPlanFloor[] = [...stack.floors].reverse()
   return (
     <div
-      className={cn(
-        "absolute left-3 z-10 flex w-40 flex-col gap-1 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur",
-        // 2D: clear of the legend at the bottom; 3D: clear of the cards
-        // at the top.
-        view3d ? "bottom-3" : "top-3"
-      )}
+      // Top left in 2D and in 3D: the legends keep the corner below it, and
+      // the room's cards stand beside it (BESIDE_LEVELS).
+      data-level-panel=""
+      className="absolute top-3 left-3 z-10 flex max-h-[calc(100%-1.5rem)] w-40 flex-col gap-1 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur"
       aria-label="Levels"
     >
-      <ul className="grid max-h-72 gap-0.5 overflow-y-auto">
+      <ul className="grid max-h-72 min-h-0 gap-0.5 overflow-y-auto">
         {levels.map((f) => {
           const active = f.id === currentId
           return (
@@ -88,7 +84,7 @@ export function LevelPanel({
           )
         })}
       </ul>
-      <div className="grid gap-1 border-t border-border pt-1">
+      <div className="grid shrink-0 gap-1 border-t border-border pt-1">
         {view3d ? (
           <>
             <SegmentedTabs<LevelMode>
@@ -101,41 +97,42 @@ export function LevelPanel({
                 { value: "only", label: "Only" },
               ]}
             />
-            {mode !== "only" && (
-              <div className="flex h-7 items-center gap-1">
-                <BarTip tip="Animate levels" side="right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Animate levels"
-                    className="size-7 shrink-0"
-                    onClick={() => {
-                      const to = nextAnimateTarget(explode)
-                      // The full travel takes ANIMATE_LEVELS_MS; part of
-                      // it, its share.
-                      const ms =
-                        ANIMATE_LEVELS_MS * Math.abs(to - explode.get())
-                      explode.animateTo(to, Math.max(ms, 300))
-                    }}
-                  >
-                    <Play />
-                  </Button>
-                </BarTip>
-                <BarTip tip="Explode" side="right">
-                  <div className="flex h-7 min-w-0 flex-1 items-center pr-2">
-                    <Slider
-                      thumbProps={{ "aria-label": "Explode" }}
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={[Math.round(explodeValue * 100)]}
-                      onValueChange={([v]) => explode.set(v / 100)}
-                    />
-                  </div>
-                </BarTip>
-              </div>
-            )}
+            {/* One level has nothing to spread: greyed, so the panel keeps its
+                size. */}
+            <div className="flex h-7 items-center gap-1">
+              <BarTip tip="Animate levels" side="right">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Animate levels"
+                  className="size-7 shrink-0"
+                  disabled={mode === "only"}
+                  onClick={() => {
+                    const to = nextAnimateTarget(explode)
+                    // The full travel takes ANIMATE_LEVELS_MS; part of
+                    // it, its share.
+                    const ms = ANIMATE_LEVELS_MS * Math.abs(to - explode.get())
+                    explode.animateTo(to, Math.max(ms, 300))
+                  }}
+                >
+                  <Play />
+                </Button>
+              </BarTip>
+              <BarTip tip="Explode" side="right">
+                <div className="flex h-7 min-w-0 flex-1 items-center pr-2">
+                  <Slider
+                    thumbProps={{ "aria-label": "Explode" }}
+                    disabled={mode === "only"}
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={[Math.round(explodeValue * 100)]}
+                    onValueChange={([v]) => explode.set(v / 100)}
+                  />
+                </div>
+              </BarTip>
+            </div>
           </>
         ) : (
           <DropdownMenu>

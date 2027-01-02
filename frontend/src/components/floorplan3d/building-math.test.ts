@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest"
 
 import type { FloorPlanFloor } from "@/lib/api"
 
-import { EXPLODE_M, placeLevels, slabOutline } from "./building-math"
+import {
+  EXPLODE_M,
+  gridBox,
+  levelsBounds,
+  lowestFloor,
+  placeLevels,
+  slabOutline,
+} from "./building-math"
 import type { SceneWall } from "./world"
 
 const floor = (
@@ -68,6 +75,48 @@ describe("placeLevels", () => {
     // (0, 0) of the turned level: the grid's centre (10, 5) is the pivot.
     expect(lv[2].x).toBeCloseTo((10 + 5 + 2) * 0.5)
     expect(lv[2].z).toBeCloseTo((5 - 10) * 0.5)
+  })
+})
+
+describe("levelsBounds - what the camera frames", () => {
+  const cells = { minX: 4, minY: 2, maxX: 8, maxY: 6 }
+
+  it("is the building on the levels on show, not the grid", () => {
+    const b = levelsBounds(placeLevels(floors, "g", "upto"), () => cells)!
+    expect(b.min.map((v) => +v.toFixed(3))).toEqual([2, -3.6, 1])
+    expect(b.max.map((v) => +v.toFixed(3))).toEqual([4, 3, 3])
+  })
+
+  it("frames one level alone, and counts a level not loaded by height", () => {
+    const only = levelsBounds(placeLevels(floors, "g", "only"), () => cells)!
+    expect([only.min[1], only.max[1]]).toEqual([-0.3, 3])
+    const all = levelsBounds(placeLevels(floors, "g", "all"), (f) =>
+      f.id === "g" ? cells : null
+    )!
+    expect(all.max[1]).toBeCloseTo(6.3)
+    expect(all.max[0]).toBeCloseTo(4)
+    expect(levelsBounds(placeLevels(floors, "g", "all"), () => null)).toBeNull()
+  })
+
+  it("takes in a level of another size and place", () => {
+    const lv = placeLevels(
+      [floors[1], floor("1", 3300, { grid_width: 60, align_dx: 4 })],
+      "g",
+      "all"
+    )
+    const b = levelsBounds(lv, gridBox)!
+    expect(b.min[0]).toBeCloseTo(0)
+    expect(b.max[0]).toBeCloseTo(32)
+  })
+})
+
+describe("lowestFloor - how far down the camera may go", () => {
+  it("is the lowest level drawn, as far as it is spread", () => {
+    const upto = placeLevels(floors, "1", "upto")
+    expect(lowestFloor(upto)).toBeCloseTo(-6.6)
+    expect(lowestFloor(upto, 0.5)).toBeCloseTo(-6.6 - EXPLODE_M)
+    expect(lowestFloor(placeLevels(floors, "1", "only"))).toBe(0)
+    expect(lowestFloor([])).toBe(0)
   })
 })
 

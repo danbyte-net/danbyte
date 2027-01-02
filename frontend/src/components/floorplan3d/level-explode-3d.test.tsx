@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FloorPlanFloor } from "@/lib/api"
 import { createExplodeStore } from "@/components/floorplan/level-explode"
 
-import { EXPLODE_M, levelsBounds, placeLevels } from "./building-math"
+import { EXPLODE_M, gridBox, levelsBounds, placeLevels } from "./building-math"
 import {
   applyExplode,
   ExplodeDriver,
@@ -95,12 +95,12 @@ describe("the explode", () => {
     // the opening view's target comes from those.
     const base = placeLevels(floors, "g", "all", 0)
     const store = createExplodeStore(0)
-    const before = levelsBounds(base, 10, 5)
+    const before = levelsBounds(base, gridBox)
     store.set(1)
     expect(placeLevels(floors, "g", "all", 0)).toEqual(base)
-    expect(levelsBounds(base, 10, 5)).toEqual(before)
+    expect(levelsBounds(base, gridBox)).toEqual(before)
     // Fit all reads the spread as it stands.
-    const spread = levelsBounds(base, 10, 5, store.get())!
+    const spread = levelsBounds(base, gridBox, store.get())!
     expect(spread.max[1] - before!.max[1]).toBeCloseTo(EXPLODE_M)
     expect(before!.min[1] - spread.min[1]).toBeCloseTo(EXPLODE_M)
   })
