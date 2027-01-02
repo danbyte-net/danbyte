@@ -25,6 +25,7 @@ import {
   normalizeKey,
   panVector,
   rayPlane,
+  sameSpot,
   targetAtDepth,
   viewDirection,
   wheelNotches,
@@ -40,6 +41,7 @@ import {
   classifyWheel,
   clickPivot,
   easeShare,
+  floorLimits,
   inView,
   isClick,
   markerOpacity,
@@ -77,12 +79,6 @@ export interface RigControls {
   update: () => void
   flyTo: (position: THREE.Vector3, target: THREE.Vector3) => void
 }
-
-/** Keyboard pan and orbits never drive the camera below (near) the slab. */
-const CAMERA_MIN_Y = 0.1
-
-/** The orbit target stays a hair above the floor so orbiting stays sane. */
-const TARGET_MIN_Y = 0.05
 
 /**
  * Cap on the per-frame dt fed to the pan, ease and fly math: after a tab
@@ -224,10 +220,12 @@ export function CameraRig({
   requestRef: givenRequestRef,
   navRef,
   bounds,
+  whole,
   minDistance = MIN_DISTANCE_M,
   keyboard = true,
   dollyThrough = true,
   floor = true,
+  lowest,
   minNear = 0.05,
   view = null,
   insetRight,
@@ -243,6 +241,10 @@ export function CameraRig({
   /** The whole plan, for Fit all (0 / Home) - or a reader, for bounds that
    * move without a render (the building's explode). */
   bounds?: { min: Vec3; max: Vec3 } | (() => { min: Vec3; max: Vec3 } | null)
+  /** What a second Fit all shows: the whole grid, where `bounds` is the
+   * building on it. The view then opens on `bounds` too, seen from where the
+   * camera was placed. */
+  whole?: () => { min: Vec3; max: Vec3 } | null
   /** How short of the surface under the cursor a zoom stops (m). */
   minDistance?: number
   /** Arrows / WASD / Space / C move the camera (listeners on `window`). */
@@ -252,6 +254,9 @@ export function CameraRig({
   /** A scene on a floor at y = 0 (the room, racks, cabinets): the camera
    * stays above it. False for a lone model, which may be seen from below. */
   floor?: boolean
+  /** The height of the lowest floor drawn (m), read as it moves: in a
+   * building the camera may go down to it. Left out: y = 0. */
+  lowest?: () => number
   /** The least the near plane may be (m). */
   minNear?: number
   /** The view's state for the menu at the mouse, the keys and the toolbar. */
@@ -314,7 +319,9 @@ export function CameraRig({
     minDistance,
     dollyThrough,
     bounds,
+    whole,
     floor,
+    lowest,
     minNear,
     insetRight,
     solids,
@@ -324,11 +331,21 @@ export function CameraRig({
     minDistance,
     dollyThrough,
     bounds,
+    whole,
     floor,
+    lowest,
     minNear,
     insetRight,
     solids,
   }
+  /** How low the camera and what it looks at may be. */
+  const limits = useCallback(
+    () =>
+      opts.current.floor
+        ? floorLimits(opts.current.lowest?.())
+        : { cam: -Infinity, target: -Infinity },
+    []
+  )
 
   const marker = useMemo(() => {
     const m = new THREE.Mesh(
@@ -358,11 +375,42 @@ export function CameraRig({
     [marker]
   )
 
+  const fovY = useCallback(
+    () => (isOrtho(camera) ? Math.PI / 4 : (camera.fov * Math.PI) / 180),
+    [camera]
+  )
+  const aspect = useCallback(
+    () =>
+      isOrtho(camera)
+        ? (camera.right - camera.left) /
+          Math.max(camera.top - camera.bottom, 1e-9)
+        : camera.aspect,
+    [camera]
+  )
+  const boundsNow = useCallback(() => {
+    const raw = opts.current.bounds
+    return (typeof raw === "function" ? raw() : raw) ?? null
+  }, [])
+  /** The view that takes in all of a box, from the opening direction. */
+  const framed = useCallback(
+    (b: { min: Vec3; max: Vec3 }) =>
+      frameBox(b.min, b.max, homeDir.current, fovY(), aspect(), {
+        margin: 1.05,
+      }),
+    [fovY, aspect]
+  )
+
   const [tx, ty, tz] = target
   useLayoutEffect(() => {
     targetRef.current.set(tx, ty, tz)
     const d = camera.position.clone().sub(targetRef.current)
     if (d.lengthSq() > 0) homeDir.current = tuple(d.normalize())
+    const open = opts.current.whole && boundsNow()
+    if (open) {
+      const to = framed(open)
+      camera.position.set(...to.position)
+      targetRef.current.set(...to.target)
+    }
     homeRef.current = {
       pos: tuple(camera.position),
       target: tuple(targetRef.current),
@@ -372,7 +420,7 @@ export function CameraRig({
     goalRef.current = null
     pivotRef.current = null
     invalidate()
-  }, [tx, ty, tz, camera, invalidate])
+  }, [tx, ty, tz, camera, invalidate, boundsNow, framed])
 
   // The rig as r3f's controls, for the viewers (see `RigControls`).
   const cameraRef = useRef(camera)
@@ -446,12 +494,8 @@ export function CameraRig({
 
     const clampFloor = (p: { pos: THREE.Vector3; target: THREE.Vector3 }) => {
       if (!opts.current.floor) return
-      const r = aboveFloor(
-        tuple(p.pos),
-        tuple(p.target),
-        CAMERA_MIN_Y,
-        TARGET_MIN_Y
-      )
+      const min = limits()
+      const r = aboveFloor(tuple(p.pos), tuple(p.target), min.cam, min.target)
       p.pos.set(...r.cam)
       p.target.set(...r.target)
     }
@@ -522,7 +566,8 @@ export function CameraRig({
       const o = tuple(ray.origin)
       const dir = tuple(ray.direction)
       if (opts.current.floor) {
-        const t = rayPlane(o, dir, [0, 0, 0], [0, 1, 0])
+        const y = opts.current.lowest?.() ?? 0
+        const t = rayPlane(o, dir, [0, y, 0], [0, 1, 0])
         if (t != null && t < opts.current.maxDistance * 2)
           return {
             point: [o[0] + dir[0] * t, o[1] + dir[1] * t, o[2] + dir[2] * t],
@@ -965,14 +1010,7 @@ export function CameraRig({
         const from = tuple(g.from.pos)
         const to = tuple(g.from.target)
         g.pitch = clampPitch(from, to, g.pitch + pitch)
-        const r = orbitView(
-          from,
-          to,
-          g.pivot,
-          g.yaw,
-          g.pitch,
-          opts.current.floor ? CAMERA_MIN_Y : -Infinity
-        )
+        const r = orbitView(from, to, g.pivot, g.yaw, g.pitch, limits().cam)
         const p: Pose = {
           pos: new THREE.Vector3(...r.cam),
           target: new THREE.Vector3(...r.target),
@@ -1094,7 +1132,18 @@ export function CameraRig({
       el.style.cursor = ""
       el.removeEventListener("contextmenu", onContextMenu, true)
     }
-  }, [gl, camera, scene, invalidate, requestRef, controls, view, get, walks])
+  }, [
+    gl,
+    camera,
+    scene,
+    invalidate,
+    requestRef,
+    controls,
+    view,
+    get,
+    walks,
+    limits,
+  ])
 
   // The framing calls, for keys and HUD buttons outside the canvas.
   useEffect(() => {
@@ -1105,13 +1154,6 @@ export function CameraRig({
       }
       invalidate()
     }
-    const fovY = () =>
-      isOrtho(camera) ? Math.PI / 4 : (camera.fov * Math.PI) / 180
-    const aspect = () =>
-      isOrtho(camera)
-        ? (camera.right - camera.left) /
-          Math.max(camera.top - camera.bottom, 1e-9)
-        : camera.aspect
     const calls: NavApi = {
       frame(min, max, elevation = FRAME_ELEVATION) {
         const dir = viewDirection(
@@ -1126,22 +1168,28 @@ export function CameraRig({
       },
       fitAll() {
         asWhole.current = true
-        const raw = opts.current.bounds
-        const b = typeof raw === "function" ? raw() : raw
+        const b = boundsNow()
         if (!b) {
           const home = homeRef.current
           if (home) request({ position: home.pos, target: home.target })
           return
         }
-        request(
-          frameBox(b.min, b.max, homeDir.current, fovY(), aspect(), {
-            margin: 1.05,
-          })
-        )
+        const all = opts.current.whole?.()
+        // Where the camera is, or is on its way to.
+        const going = requestRef.current
+        const now = going
+          ? { position: tuple(going.position), target: tuple(going.target) }
+          : fly.current
+            ? { position: fly.current.toPos, target: fly.current.toTarget }
+            : {
+                position: tuple(camera.position),
+                target: tuple(targetRef.current),
+              }
+        const to = framed(b)
+        request(all && sameSpot(now, to) ? framed(all) : to)
       },
       fitFrom(side) {
-        const raw = opts.current.bounds
-        const b = typeof raw === "function" ? raw() : raw
+        const b = boundsNow()
         if (!b) return
         asWhole.current = true
         const dir: Vec3 =
@@ -1165,10 +1213,7 @@ export function CameraRig({
           target: spot.point,
           position: [
             px + (from.x - px) * k,
-            Math.max(
-              py + (from.y - py) * k,
-              opts.current.floor ? CAMERA_MIN_Y : -Infinity
-            ),
+            Math.max(py + (from.y - py) * k, limits().cam),
             pz + (from.z - pz) * k,
           ],
         })
@@ -1193,7 +1238,7 @@ export function CameraRig({
           )
         )
         const position = at.clone().addScaledVector(n, d)
-        if (opts.current.floor) position.y = Math.max(position.y, CAMERA_MIN_Y)
+        position.y = Math.max(position.y, limits().cam)
         request({ target: spot.point, position: tuple(position) })
       },
       back() {
@@ -1242,7 +1287,19 @@ export function CameraRig({
       if (navRef) navRef.current = null
       if (view) view.nav = null
     }
-  }, [navRef, camera, gl, invalidate, requestRef, view])
+  }, [
+    navRef,
+    camera,
+    gl,
+    invalidate,
+    requestRef,
+    view,
+    limits,
+    boundsNow,
+    framed,
+    fovY,
+    aspect,
+  ])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1507,11 +1564,12 @@ export function CameraRig({
         tgt.y += dy
         tgt.z += dz
         if (opts.current.floor) {
+          const min = limits()
           const r = aboveFloor(
             tuple(cam.position),
             tuple(tgt),
-            CAMERA_MIN_Y,
-            TARGET_MIN_Y
+            min.cam,
+            min.target
           )
           cam.position.set(...r.cam)
           tgt.set(...r.target)
@@ -1523,6 +1581,25 @@ export function CameraRig({
       // opposing keys can sum to zero, but a release must resume motion
       // without needing a fresh keydown.
       invalidate()
+    } else if (opts.current.lowest && !walks()) {
+      // The floor the camera was down at is gone: up to the lowest left,
+      // rather than at the next touch.
+      const min = limits()
+      if (cam.position.y < min.cam - 1e-3) {
+        const r = aboveFloor(
+          tuple(cam.position),
+          tuple(tgt),
+          min.cam,
+          min.target
+        )
+        goalRef.current = {
+          pos: new THREE.Vector3(...r.cam),
+          target: new THREE.Vector3(...r.target),
+          zoom: cam.zoom,
+        }
+        markCameraMoving()
+        invalidate()
+      }
     }
 
     // Clip planes (perspective): the near plane stays in front of the
@@ -1552,7 +1629,9 @@ export function CameraRig({
       const near = adaptiveNear({
         toTarget,
         toSurface,
-        height: opts.current.floor ? cam.position.y : Infinity,
+        height: opts.current.floor
+          ? cam.position.y - (opts.current.lowest?.() ?? 0)
+          : Infinity,
         min: opts.current.minNear,
         far,
       })

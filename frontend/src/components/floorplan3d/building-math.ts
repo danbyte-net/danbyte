@@ -1,5 +1,7 @@
 import type { FloorPlanFloor } from "@/lib/api"
-import { levelToLevel } from "@/components/floorplan/levels"
+import { gridOf, levelToLevel } from "@/components/floorplan/levels"
+import { boxOf } from "@/components/floorplan/building-frame"
+import type { CellBox } from "@/components/floorplan/building-frame"
 
 import type { LevelMode } from "@/components/floorplan/level-mode"
 
@@ -73,29 +75,72 @@ export function placeLevels(
   })
 }
 
-/** The shown levels' box (a floor of `w` by `d` metres) with the
- * levels spread by `explode`; null with one level or none on show. */
+/** The height (m) of the lowest floor on show with the levels spread by
+ * `explode`: how far down the camera may go. */
+export function lowestFloor(levels: LevelPlacement[], explode = 0): number {
+  const ys = levels
+    .filter((l) => l.look !== "hidden")
+    .map((l) => l.y + explode * EXPLODE_M * l.step)
+  return ys.length ? Math.min(...ys) : 0
+}
+
+/** The shown levels' box in the active level's world, metres, with the
+ * levels spread by `explode`. `footprint` gives what to take of each level
+ * (its cells); a level without one counts for its height only, and with none
+ * at all there is no box. */
 export function levelsBounds(
   levels: LevelPlacement[],
-  w: number,
-  d: number,
+  footprint: (floor: FloorPlanFloor) => CellBox | null,
   explode = 0
 ): { min: [number, number, number]; max: [number, number, number] } | null {
   const shown = levels.filter((l) => l.look !== "hidden")
-  if (shown.length < 2) return null
+  const ground = boxOf(
+    shown.flatMap((l) => {
+      const b = footprint(l.floor)
+      if (!b) return []
+      const c = (l.floor.cell_mm ?? 600) / 1000
+      return (
+        [
+          [b.minX, b.minY],
+          [b.maxX, b.minY],
+          [b.maxX, b.maxY],
+          [b.minX, b.maxY],
+        ] as Pt[]
+      ).map((p) => inWorld(l, p[0] * c, p[1] * c))
+    })
+  )
+  if (!ground) return null
   const y = (l: LevelPlacement) => l.y + explode * EXPLODE_M * l.step
   return {
     min: [
-      0,
+      ground.minX,
       Math.min(...shown.map((l) => y(l) - (l.floor.slab_mm ?? 300) / 1000)),
-      0,
+      ground.minY,
     ],
     max: [
-      w,
+      ground.maxX,
       Math.max(...shown.map((l) => y(l) + (l.floor.ceiling_mm ?? 3000) / 1000)),
-      d,
+      ground.maxY,
     ],
   }
+}
+
+/** A point of a level (metres on its own floor) on the active level's. */
+export function inWorld(
+  l: Pick<LevelPlacement, "x" | "z" | "rotY">,
+  x: number,
+  z: number
+): Pt {
+  const c = Math.cos(l.rotY)
+  const s = Math.sin(l.rotY)
+  // three.js rotation.y: x' = x cos + z sin, z' = -x sin + z cos.
+  return [l.x + x * c + z * s, l.z - x * s + z * c]
+}
+
+/** A level's whole grid, as its footprint. */
+export const gridBox = (f: FloorPlanFloor): CellBox => {
+  const g = gridOf(f)
+  return { minX: 0, minY: 0, maxX: g.grid_width, maxY: g.grid_height }
 }
 
 type Pt = [number, number]

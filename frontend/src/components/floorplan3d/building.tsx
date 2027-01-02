@@ -8,7 +8,7 @@ import { useTheme } from "@/components/theme-provider"
 import { mutesBasemap } from "@/components/floorplan/background-look"
 
 import type { Pt, RaisedRegion } from "../floorplan/raised-floor-shape"
-import { slabOutline } from "./building-math"
+import { inWorld, slabOutline } from "./building-math"
 import type { LevelPlacement } from "./building-math"
 import { useCablePaths } from "./cable-trace-3d"
 import { ExplodedGroup, ExplodeStretch } from "./level-explode-3d"
@@ -384,10 +384,8 @@ function toWorld(
   h: number
 ): V3 {
   const [x, z] = cellToWorld(plan, p[0], p[1])
-  const c = Math.cos(lv.rotY)
-  const s = Math.sin(lv.rotY)
-  // three.js rotation.y: x' = x cos + z sin, z' = -x sin + z cos.
-  return [lv.x + x * c + z * s, lv.y + h, lv.z - x * s + z * c]
+  const [wx, wz] = inWorld(lv, x, z)
+  return [wx, lv.y + h, wz]
 }
 
 /** The height (m) a stored leg runs at: its first tray's, its own, else

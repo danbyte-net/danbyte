@@ -11,6 +11,7 @@ import {
   classifyWheel,
   clickPivot,
   easeShare,
+  floorLimits,
   inView,
   markerOpacity,
   orbitView,
@@ -125,6 +126,18 @@ describe("aboveFloor - lifted without turning the view", () => {
     const r = aboveFloor(from.cam, from.target, 0.1, 0.05)
     expect(r.target[1]).toBeCloseTo(0.05)
     dir(r).forEach((v, i) => expect(v).toBeCloseTo(dir(from)[i]))
+  })
+})
+
+describe("floorLimits - down to the lowest floor drawn", () => {
+  it("leaves a view of a lower floor alone, and keeps over the lowest", () => {
+    const min = floorLimits(-7)
+    const beside = aboveFloor([9, -5, 9], [0, -6, 0], min.cam, min.target)
+    expect(beside).toEqual({ cam: [9, -5, 9], target: [0, -6, 0] })
+    expect(aboveFloor([9, -8, 9], [0, -6, 0], min.cam, min.target).cam[1]).toBe(
+      min.cam
+    )
+    expect(floorLimits()).toEqual({ cam: 0.1, target: 0.05 })
   })
 })
 

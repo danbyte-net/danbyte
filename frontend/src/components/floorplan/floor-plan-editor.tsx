@@ -255,6 +255,8 @@ export function FloorPlanEditor({
   const [levelMode, setLevelMode] = useState(readLevelMode)
   // The 3D explode lives outside React state: the slider and Animate
   // levels move it without re-rendering this editor or the 3D scene.
+  // The room opens on the building, so it waits for what its levels are.
+  const stackReady = !stackId || !data.stack.isPending
   const [explode] = useState(createExplodeStore)
   const levelNb = useMemo(
     () => (stackData ? neighbours(stackData.floors, id) : null),
@@ -1725,7 +1727,8 @@ export function FloorPlanEditor({
               <QueryError error={data.contentsQuery.error} />
             </div>
           )}
-          {view3d && (
+          {view3d && !stackReady && <Loading />}
+          {view3d && stackReady && (
             <PlanScene3D
               plan={plan}
               cameraViews={prefs.showFov ? camViews : undefined}

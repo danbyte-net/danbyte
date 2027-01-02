@@ -117,6 +117,14 @@ export function aboveFloor(
   }
 }
 
+/** The least height of the camera and of what it looks at, over the lowest
+ * floor drawn (`lowest`, m): a building's basement is under y = 0. */
+export const floorLimits = (lowest = 0): { cam: number; target: number } => ({
+  cam: lowest + 0.1,
+  // A hair above the floor, so orbiting stays sane.
+  target: lowest + 0.05,
+})
+
 // ─── Click or drag ───────────────────────────────────────────────────────────
 
 /** Pixels a press may travel and still be a click. */

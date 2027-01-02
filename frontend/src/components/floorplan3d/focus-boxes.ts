@@ -7,6 +7,9 @@
 
 import { boxCorners } from "@/components/floorplan/shapes"
 import type { AreaShape } from "@/components/floorplan/shapes"
+import { buildingBox } from "@/components/floorplan/building-frame"
+import type { CellBox } from "@/components/floorplan/building-frame"
+import { poseBounds, tilePose } from "@/components/floorplan/tile-pose"
 
 import { cellM, mm } from "./world"
 import type { ScenePayload, SceneWall } from "./world"
@@ -57,6 +60,20 @@ export function wallBox(
   wall: SceneWall
 ): FocusBox | null {
   return cellsBox(plan, wall.points, 0, mm(wall.height_mm ?? plan.ceiling_mm))
+}
+
+/** What stands on a floor: what a building's view takes of it (cells). */
+export function floorFootprint(
+  scene: ScenePayload,
+  hidden?: ReadonlySet<string>
+): CellBox | null {
+  return buildingBox({
+    walls: scene.walls ?? [],
+    objects: scene.tiles
+      .filter((t) => !t.is_zone && !t.hidden && !hidden?.has(t.id))
+      .map((t) => poseBounds(tilePose(t))),
+    cellMm: scene.plan.cell_mm,
+  })
 }
 
 /** The whole plan: its grid, floor to the top of a rack. */
