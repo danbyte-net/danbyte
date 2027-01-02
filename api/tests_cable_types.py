@@ -187,6 +187,9 @@ class CableTests(_Base):
         self.assertEqual(c["fiber_count"], 12)
         c = self.patch(f"/api/cables/{c['id']}/", label="x")
         self.assertEqual(c["fiber_count"], 12)
+        # And go when it is no fibre any more (#671).
+        c = self.patch(f"/api/cables/{c['id']}/", cable_type_id=self.type["id"])
+        self.assertEqual((c["type"], c["fiber_count"]), ("cat6a", None))
 
     def test_sizes_say_where_they_are_from(self):
         p = self.ports
@@ -234,10 +237,17 @@ class CableTests(_Base):
         for c in Cable.objects.all():
             self.assertEqual((c.type, str(c.cable_type_id), c.fiber_count, c.color),
                              ("mmf-om4", self.om4["id"], 2, BLUE))
-        # Cables with a number of fibres can't become copper.
-        self.ok(self.client.post("/api/cables/bulk-update/", {
-            "ids": ids, "fields": {"cable_type_id": self.type["id"]}}, format="json"), 400)
+        # Copper again: no fibres any more (#671). Not when they have names.
+        body = {"ids": ids, "fields": {"cable_type_id": self.type["id"]}}
+        named = Cable.objects.filter(pk=ids[1])
+        named.update(strands={"1": {"label": "spare"}})
+        self.assertIn("Its fibres have names", str(self.ok(
+            self.client.post("/api/cables/bulk-update/", body, format="json"), 400)))
         self.assertEqual(Cable.objects.filter(type="mmf-om4").count(), 2)
+        named.update(strands={})
+        self.ok(self.client.post("/api/cables/bulk-update/", body, format="json"))
+        self.assertEqual(set(Cable.objects.values_list("type", "fiber_count")),
+                         {("cat6a", None)})
         fields = self.ok(self.client.get("/api/cables/bulk-edit-fields/"))["fields"]
         self.assertEqual([f["key"] for f in fields],
                          ["cable_type_id", "status_id", "color", "description"])

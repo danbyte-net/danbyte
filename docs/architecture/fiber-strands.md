@@ -10,7 +10,7 @@ How [fibre strands](../dcim/fiber.md) are stored, colored and followed, and why.
 
 | Where | What |
 |---|---|
-| `Cable.fiber_count` | The number of strands. Only used for types that begin with `smf` or `mmf` |
+| `Cable.fiber_count` | The number of strands. Only used for types that begin with `smf` or `mmf`. It goes when the cable gets another type, and a cable with entries in `strands` can't get one |
 | `Cable.strands` | A JSON object by position: `{"7": {"label": "Cust-A pri", "status": "in-use"}}` |
 | `RearPort.positions` | The strands of a panel's rear port |
 | `FrontPort.positions` and its first rear position | The strands a connector carries, such as 2 for LC duplex or 12 for MPO |

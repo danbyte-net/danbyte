@@ -7183,10 +7183,16 @@ class CableViewSet(TableListMixin, BulkEditMixin, TenantScopedViewSet):
         return updates
 
     def bulk_row_updates(self, rows, updates):
-        """The type's fibres, for the cables that have none yet."""
+        """The type's fibres, for the cables that have none yet, and none
+        with a type that isn't fibre."""
+        from .fiber_colors import is_fiber_type
+
         if not updates.get("cable_type_id"):
             return {}
-        fibres = CableType.objects.get(pk=updates["cable_type_id"]).fiber_count
+        cable_type = CableType.objects.get(pk=updates["cable_type_id"])
+        if not is_fiber_type(cable_type.medium):
+            return {c.pk: {"fiber_count": None} for c in rows if c.fiber_count is not None}
+        fibres = cable_type.fiber_count
         if fibres is None:
             return {}
         return {c.pk: {"fiber_count": fibres} for c in rows
