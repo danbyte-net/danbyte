@@ -258,6 +258,7 @@ PROBLEMS = importlib.import_module("auth_api.migrations.0084_site_roles_problem_
 CABLE_TYPES = importlib.import_module("auth_api.migrations.0085_site_roles_cable_types")
 TRAY_LANES = importlib.import_module("auth_api.migrations.0086_site_roles_tray_lanes")
 TRAY_TYPES = importlib.import_module("auth_api.migrations.0087_site_roles_tray_types")
+MATERIALS = importlib.import_module("auth_api.migrations.0088_site_roles_building_materials")
 
 
 class SiteRoleUpgradeTests(TestCase):
@@ -459,6 +460,7 @@ class SiteRoleCatalogUpgradeTests(SiteRoleUpgradeTests):
                 + MODULE_POWER.NEW_CATALOGS + ACCESSORIES.NEW_CATALOGS
                 + MODULE_PANEL_PORTS.NEW_CATALOGS + BLUEPRINTS.NEW_CATALOGS
                 + PREFIX_ROLES.NEW_CATALOGS + TRAY_TYPES.NEW_CATALOGS
+                + MATERIALS.NEW_CATALOGS
             ),
             sorted(site_role_catalog_types()),
         )
@@ -1200,9 +1202,37 @@ class SiteRoleCableUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
         made = assemble_site_role(self.tenant, "editor", [self.site_a], name="N")
         edit = next(p for p in made if p.name == "N - site edit")
         self.assertIn("cable", edit.object_types)
-        self.assertLessEqual(set(edit.object_types), TRAY_TYPES.KNOWN | {"site"})
+        self.assertLessEqual(set(edit.object_types), MATERIALS.KNOWN | {"site"})
         made = assemble_site_role(self.tenant, "viewer", [self.site_a], name="V")
         self.assertIn("cable", made[0].object_types)
+
+
+class SiteRoleBuildingMaterialUpgradeTests(SiteRoleUpgradeTests):
+    """0088 lets site viewers, and silo editors' catalog view, read building
+    materials; an editor's own grant gains no write on them."""
+
+    def test_roles_gain_building_materials(self):
+        from auth_api.api import assemble_site_role
+
+        perms = [*assemble_site_role(self.tenant, "viewer", [self.site_a], name="V"),
+                 *assemble_site_role(
+                     self.tenant, "editor", [self.site_a], silo=True, name="N")]
+        before = {}
+        for p in perms:
+            p.object_types = [t for t in p.object_types if t != "buildingmaterial"]
+            p.save()
+            before[p.name] = set(p.object_types)
+        custom = self._old("Ops - site view", ["view"], types=["device", "prefix"])
+        MATERIALS.forwards(django_apps, None)
+        MATERIALS.forwards(django_apps, None)
+        for p in perms:
+            p.refresh_from_db()
+            gained = set(p.object_types) - before[p.name]
+            reads = p.name in ("V - site view", "N - catalog view")
+            self.assertEqual(gained, {"buildingmaterial"} if reads else set(), p.name)
+            self.assertEqual(len(p.object_types), len(set(p.object_types)))
+        custom.refresh_from_db()
+        self.assertEqual(custom.object_types, ["device", "prefix"])
 
 
 class SiteRolePrefixRoleUpgradeTests(SiteRoleRoutingRowsUpgradeTests):
@@ -1331,7 +1361,8 @@ class SiteRoleOnCallUpgradeTests(TestCase):
         for perm in out:
             self.assertIn("traylaneset", perm.object_types)
             perm.object_types = [
-                t for t in perm.object_types if t not in ("traylaneset", "traytype")]
+                t for t in perm.object_types
+                if t not in ("traylaneset", "traytype", "buildingmaterial")]
             for _step, slug in self.STEPS:
                 self.assertEqual(slug in perm.object_types, separation)
                 perm.object_types = [t for t in perm.object_types if t != slug]
@@ -1377,7 +1408,8 @@ class SiteRoleOnCallUpgradeTests(TestCase):
         for perm in (*off, *on):
             want[perm.pk] = "traytype" in perm.object_types
             self.assertEqual(want[perm.pk], "iprole" in perm.object_types, perm.name)
-            perm.object_types = [t for t in perm.object_types if t != "traytype"]
+            perm.object_types = [
+                t for t in perm.object_types if t not in ("traytype", "buildingmaterial")]
             perm.save()
         custom = ObjectPermission.objects.create(
             name="Ops - site view", object_types=["iprole"], actions=["view"])

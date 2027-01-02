@@ -268,7 +268,7 @@ def _copy_walls(src, dst) -> int:
     for w in outer_walls(FloorPlanWall.objects.filter(floor_plan=src).order_by("label", "id")):
         FloorPlanWall.objects.create(
             floor_plan=dst, label=w.label, points=w.points, height_mm=None,
-            thickness_mm=w.thickness_mm, color=w.color, openings=[], exterior=True,
+            thickness_mm=w.thickness_mm, material_id=w.material_id, color=w.color, openings=[], exterior=True,
         )
         n += 1
     return n
@@ -330,6 +330,8 @@ def add_floor(stack, name: str, *, position: int | None = None, copy_from=None,
         )
         if copy_from is not None:
             for f in ("grid_width", "grid_height", "cell_mm", "ceiling_mm",
+                      "wall_material_id", "ceiling_material_id", "ceiling_color",
+                      "ceiling_thickness_mm",
                       "background_opacity", "layout_mode"):
                 setattr(plan, f, getattr(copy_from, f))
         if same_footprint:

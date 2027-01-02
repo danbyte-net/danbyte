@@ -14,6 +14,7 @@ from rest_framework.exceptions import ValidationError
 
 from . import rack_rows as rows
 from .floor_plan_placement import HIDDEN, TileLinks, tile_link
+from .mounting import wall_thickness_mm
 from .real_size import cells, footprint_mm, reach_sides
 
 #: Most tiles one call lines up or fits.
@@ -192,7 +193,7 @@ def line_up(floor: Floor, walls, body, dry: bool) -> dict:
     found = rows.in_the_way(
         row, after,
         [t for k, t in floor.items.items() if k not in mine and floor.solid(k)],
-        [rows.Wall(str(w.pk), w.points or [], w.thickness_mm, w.openings or [])
+        [rows.Wall(str(w.pk), w.points or [], wall_thickness_mm(w, floor.plan), w.openings or [])
          for w in walls],
         floor.cell, (floor.plan.grid_width, floor.plan.grid_height),
     )

@@ -12018,6 +12018,51 @@ class FloorPlanMap(TimestampedModel):
         return f"Map of {self.site}" if self.site_id else "Map"
 
 
+class BuildingMaterial(NumIdMixin, TimestampedModel):
+    """What a wall or a ceiling is made of ("Concrete", "Glass"): an editable
+    tenant list with a texture, a colour and a usual thickness. Every tenant
+    starts with a few (api/building_material_seeds.py). The textures are drawn
+    by the floor plan itself; behaviour never keys off a material's name."""
+
+    TEXTURES = [
+        ("plain", "Plain"),
+        ("concrete", "Concrete"),
+        ("brick", "Brick"),
+        ("blocks", "Blocks"),
+        ("drywall", "Drywall"),
+        ("wood", "Wood"),
+        ("metal", "Metal"),
+        ("glass", "Glass"),
+        ("ceiling_tiles", "Ceiling tiles"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(
+        Tenant, on_delete=models.CASCADE, related_name="building_materials"
+    )
+    name = models.CharField(max_length=64)
+    slug = models.SlugField(max_length=64)
+    texture = models.CharField(max_length=16, choices=TEXTURES, default="plain")
+    color = models.CharField(max_length=7, blank=True, default="")
+    thickness_mm = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        validators=[MinValueValidator(5), MaxValueValidator(5000)],
+        help_text="How thick a wall or ceiling of it is when it has no thickness of its own.",
+    )
+    description = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "slug"], name="uniq_buildingmaterial_tenant_slug"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class FloorPlan(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     """One floor of a floor plan: the physical layout of a Location as a grid
     of placed tiles, optionally over an uploaded blueprint image. ``stack``
@@ -12068,6 +12113,21 @@ class FloorPlan(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
         default=3000,
         validators=[MinValueValidator(1000), MaxValueValidator(20000)],
         help_text="Room ceiling height, in millimetres.",
+    )
+    # What the walls are made of when a wall names no material of its own.
+    wall_material = models.ForeignKey(
+        BuildingMaterial, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    ceiling_material = models.ForeignKey(
+        BuildingMaterial, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    ceiling_color = models.CharField(max_length=7, blank=True, default="", db_default="")
+    # Measured up from ``ceiling_mm``. It moves no floor: the level above
+    # stands on its own ``slab_mm``.
+    ceiling_thickness_mm = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        validators=[MinValueValidator(5), MaxValueValidator(5000)],
+        help_text="Blank = the material's.",
     )
     # View prefs (default zoom/pan, overlay mode, grid on/off) - free schema,
     # same trick as TopologyView.state, so it evolves without migrations.
@@ -12982,7 +13042,11 @@ class FloorPlanWall(TimestampedModel):
     thickness_mm = models.PositiveSmallIntegerField(
         null=True, blank=True,
         validators=[MinValueValidator(20), MaxValueValidator(2000)],
-        help_text="Blank = the standard 100 mm.",
+        help_text="Blank = the material's, else 100 mm.",
+    )
+    material = models.ForeignKey(
+        BuildingMaterial, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="walls", help_text="Blank = the plan's wall material.",
     )
     color = models.CharField(max_length=7, blank=True, default="")
     # [{"seg": int, "from": float, "to": float, "height_mm": int|null,

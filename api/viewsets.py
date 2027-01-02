@@ -122,7 +122,7 @@ from .models import (
     FHRPGroup, FHRPGroupAssignment,
     FiberSettings,
     rename_marker_refs,
-    AreaType, FloorPlan, FloorPlanArea, FloorPlanLabel, FloorPlanRaisedFloorArea,
+    AreaType, BuildingMaterial, FloorPlan, FloorPlanArea, FloorPlanLabel, FloorPlanRaisedFloorArea,
     SensitivityLabel,
     FloorPlanStack,
     FloorPlanTile, FloorPlanTray, FloorPlanWall, FloorTileType, SiteMarker, TrayLaneSet, TrayType,
@@ -243,6 +243,9 @@ from .serializers import (
     LocationTypeSerializer,
     AreaTypeMiniSerializer,
     AreaTypeSerializer,
+    BuildingMaterialMiniSerializer,
+    BuildingMaterialSerializer,
+    building_material_ref,
     SensitivityLabelMiniSerializer,
     SensitivityLabelSerializer,
     RoomSerializer,
@@ -3426,6 +3429,10 @@ class TenantViewSet(EditVersionMixin, viewsets.ModelViewSet):
         from .dependency_media_seeds import seed_builtin_media
 
         seed_builtin_media(tenant)
+        # The starter building materials for walls and ceilings (#648).
+        from .building_material_seeds import seed_builtin_materials
+
+        seed_builtin_materials(tenant)
         # Editable Connect-protocol catalog (SSH/Telnet/RDP/HTTP-S) so the
         # device Connect menu works out of the box for a new tenant.
         from monitoring.connect_protocol_seeds import seed_builtin_connect_protocols
@@ -12856,6 +12863,50 @@ class AreaTypeViewSet(BulkEditMixin, TenantScopedViewSet):
         serializer.save()
 
 
+class BuildingMaterialViewSet(BulkEditMixin, TenantScopedViewSet):
+    """Building materials (#648) - what walls and ceilings are made of, with
+    a texture, a colour and a usual thickness. Starts with a few per tenant.
+    Deleting one leaves its walls in place with the plan's material."""
+
+    queryset = BuildingMaterial.objects.all().order_by(NATURAL_NAME)
+    serializer_class = BuildingMaterialSerializer
+    pagination_class = StandardPagination
+    bulk_edit = BulkEditSpec(
+        fields=("texture", "color", "thickness_mm", "description"), tags=False)
+
+    def get_serializer_class(self):
+        if self.action == "list" and self.request and \
+                self.request.query_params.get("picker") == "1":
+            return BuildingMaterialMiniSerializer
+        return BuildingMaterialSerializer
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        if self.request:
+            s = self.request.query_params.get("search", "").strip()
+            if s:
+                qs = qs.filter(Q(name__icontains=s) | Q(description__icontains=s))
+        if self.get_serializer_class() is BuildingMaterialSerializer:
+            qs = qs.annotate(wall_count_annotated=_visible_n(self, "walls"))
+        return qs
+
+    def _slug(self, serializer, tenant):
+        check_name_and_slug(
+            serializer, tenant, BuildingMaterial,
+            message="A material with this name already exists.",
+            empty="Give the material a name.",
+        )
+
+    def perform_create(self, serializer):
+        tenant = self._tenant_or_403()
+        self._slug(serializer, tenant)
+        serializer.save(tenant=tenant)
+
+    def perform_update(self, serializer):
+        self._slug(serializer, self._tenant_or_403())
+        serializer.save()
+
+
 class SensitivityLabelViewSet(BulkEditMixin, TenantScopedViewSet):
     """Sensitivity labels - the editable catalog PDF reports are marked with
     (Public, Internal, Confidential…), each with a colour and an optional
@@ -14028,7 +14079,8 @@ def plan_contents(request, tenant, src, crop=None, view=None) -> dict:
             .order_by(NATURAL_NAME, "id"),
             "floorplantray",
         ), FloorPlanTraySerializer),
-        "walls": (visible(src.walls.order_by("label", "id"), "floorplanwall"),
+        "walls": (visible(src.walls.select_related("material").order_by("label", "id"),
+                          "floorplanwall"),
                   FloorPlanWallSerializer),
         "raised_floors": (visible(
             src.raised_floor_areas.order_by("y", "x", "id"),
@@ -14199,6 +14251,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         FloorPlan.objects.select_related(
             "site", "location", "location__site", "drawing", "stack", "source", "base_map",
             "source__stack", "source_area__room", "source_area__location",
+            "wall_material", "ceiling_material",
         )
         .prefetch_related(TAGS)
         .order_by(NATURAL_NAME)
@@ -16471,12 +16524,15 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "label": w.label,
                 "points": w.points,
                 "height_mm": w.height_mm,
-                "thickness_mm": w.thickness_mm,
+                # Its own, else what its material (its own or the plan's) gives.
+                "thickness_mm": w.thickness_mm
+                or getattr(w.material or src.wall_material, "thickness_mm", None),
+                "material": building_material_ref(w.material or src.wall_material),
                 "color": w.color,
                 "openings": w.openings,
                 "exterior": w.exterior,
             }
-            for w in visible(src.walls.all(), "floorplanwall")
+            for w in visible(src.walls.select_related("material"), "floorplanwall")
             if crop is None or snaps.classify("walls", w, crop)
         ]
         from .floor_plan_layers import map_in_3d
@@ -16505,6 +16561,9 @@ class FloorPlanViewSet(TenantScopedViewSet):
                 "grid_height": plan.grid_height,
                 "cell_mm": plan.cell_mm,
                 "ceiling_mm": plan.ceiling_mm,
+                "ceiling_material": building_material_ref(src.ceiling_material),
+                "ceiling_color": src.ceiling_color,
+                "ceiling_thickness_mm": src.ceiling_thickness_mm,
                 "background_image": background,
                 "background_opacity": plan.background_opacity,
                 "background_shown": plan.background_shown,
@@ -17360,7 +17419,8 @@ class FloorPlanViewSet(TenantScopedViewSet):
             ("tiles", "tiles", _plan_tiles(plan), FloorPlanTileSerializer),
             ("areas", "areas", _plan_areas(plan), FloorPlanAreaSerializer),
             ("labels", "labels", _plan_labels(plan), FloorPlanLabelSerializer),
-            ("walls", "walls", seen(plan.walls.order_by("label", "id"), "floorplanwall"),
+            ("walls", "walls", seen(
+                plan.walls.select_related("material").order_by("label", "id"), "floorplanwall"),
              FloorPlanWallSerializer),
             ("raised_floors", "raised_floors", seen(
                 plan.raised_floor_areas.order_by("y", "x", "id"), "floorplanraisedfloorarea",
@@ -17924,7 +17984,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         if lock:
             tiles = tiles.select_for_update(of=("self",))
         return Floor(plan, tiles, request.user, tenant), list(
-            seen(plan.walls.order_by("label", "id"), "floorplanwall")
+            seen(plan.walls.select_related("material").order_by("label", "id"), "floorplanwall")
         )
 
     @action(detail=True, methods=["get"], url_path="overlaps")
@@ -18835,7 +18895,7 @@ class FloorPlanWallViewSet(_ViaViewMixin, TenantScopedViewSet):
     NOT part of the cable-routing graph."""
 
     snapshot_kind = "walls"
-    queryset = FloorPlanWall.objects.select_related("floor_plan")
+    queryset = FloorPlanWall.objects.select_related("floor_plan", "material")
     serializer_class = FloorPlanWallSerializer
     pagination_class = StandardPagination
     tenant_field = None

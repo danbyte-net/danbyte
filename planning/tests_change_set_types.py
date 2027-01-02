@@ -229,6 +229,7 @@ class _EveryType(_Undo):
             "api.applicationgroupassignment": ("application-group-assignments", {
                 "group_id": group, "device_id": d}, None),
             "api.areatype": ("area-types", named, desc),
+            "api.buildingmaterial": ("building-materials", named, desc),
             "api.auxporttemplate": ("aux-port-templates", tpl, rename),
             "api.cableroute": ("cable-routes", {
                 **named, "waypoints": [[52.1, 5.1], [52.2, 5.2]]}, desc),

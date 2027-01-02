@@ -62,7 +62,7 @@ from .models import (
     FloorPlanTray,
     TrayLaneSet,
     TrayType,
-    AreaType, FloorPlanArea, FloorPlanLabel, FloorPlanWall, FloorTileType, FrontPort,
+    AreaType, BuildingMaterial, FloorPlanArea, FloorPlanLabel, FloorPlanWall, FloorTileType, FrontPort,
     SensitivityLabel,
     FrontPortTemplate, InterfaceTemplate,
     IPAddress, IPRange, IPRole, PrefixRole, Status, Interface, MACAddress, Manufacturer,
@@ -12491,6 +12491,42 @@ class AreaTypeSerializer(NumIdModelSerializer):
         read_only_fields = ["id", "area_count", "created_at", "updated_at"]
 
 
+class BuildingMaterialMiniSerializer(NumIdModelSerializer):
+    class Meta:
+        model = BuildingMaterial
+        fields = ["id", "name", "slug", "texture", "color", "thickness_mm"]
+
+
+def building_material_ref(m) -> dict | None:
+    """How a wall, a ceiling or a plan names its material."""
+    if m is None:
+        return None
+    return {"id": str(m.id), "name": m.name, "texture": m.texture, "color": m.color,
+            "thickness_mm": m.thickness_mm}
+
+
+class BuildingMaterialSerializer(NumIdModelSerializer):
+    """What walls and ceilings are made of: a texture the floor plan draws,
+    a colour and a usual thickness."""
+
+    slug = serializers.SlugField(required=False, allow_blank=True)
+    wall_count = serializers.SerializerMethodField()
+
+    def get_wall_count(self, obj) -> int:
+        """The walls that name it themselves."""
+        v = getattr(obj, "wall_count_annotated", None)
+        return v if v is not None else _visible_count(self, obj, "walls")
+
+    def validate_color(self, value):
+        return hex_color_or_blank(value)
+
+    class Meta:
+        model = BuildingMaterial
+        fields = ["id", "numid", "name", "slug", "texture", "color", "thickness_mm",
+                  "description", "wall_count", "created_at", "updated_at"]
+        read_only_fields = ["id", "numid", "wall_count", "created_at", "updated_at"]
+
+
 class SensitivityLabelMiniSerializer(NumIdModelSerializer):
     """A label for the report dialog's picker (``?picker=1``)."""
 
@@ -13936,12 +13972,34 @@ class FloorPlanSerializer(
     map_visible = serializers.SerializerMethodField()
     map_levels = serializers.SerializerMethodField()
     frame_extent = serializers.SerializerMethodField()
+    wall_material = serializers.SerializerMethodField()
+    wall_material_id = TenantScopedPrimaryKeyRelatedField(
+        source="wall_material", queryset=BuildingMaterial.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+    ceiling_material = serializers.SerializerMethodField()
+    ceiling_material_id = TenantScopedPrimaryKeyRelatedField(
+        source="ceiling_material", queryset=BuildingMaterial.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
     state = serializers.JSONField(required=False)
     tags = TagSerializer(many=True, read_only=True)
     tag_ids = TenantScopedPrimaryKeyRelatedField(
         source="tags", queryset=Tag.objects.all(),
         write_only=True, required=False, many=True,
     )
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_wall_material(self, obj):
+        """What a wall with no material of its own is made of."""
+        return building_material_ref(obj.wall_material)
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_ceiling_material(self, obj):
+        return building_material_ref(obj.ceiling_material)
+
+    def validate_ceiling_color(self, value):
+        return hex_color_or_blank(value)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_geo(self, obj):
@@ -14110,6 +14168,10 @@ class FloorPlanSerializer(
         data.update({
             "grid_width": max(1, crop.w), "grid_height": max(1, crop.h),
             "cell_mm": src.cell_mm, "ceiling_mm": src.ceiling_mm,
+            "wall_material": building_material_ref(src.wall_material),
+            "ceiling_material": building_material_ref(src.ceiling_material),
+            "ceiling_color": src.ceiling_color,
+            "ceiling_thickness_mm": src.ceiling_thickness_mm,
             "layout_mode": src.layout_mode,
             "background_image": _img_url(self, src.background_image),
             "background_opacity": src.background_opacity,
@@ -14140,7 +14202,9 @@ class FloorPlanSerializer(
 
     #: What a live view takes from its source.
     VIEW_FIXED = ("grid_width", "grid_height", "cell_mm", "ceiling_mm", "layout_mode",
-                  "background_opacity", "background_shown", "map_opacity", "map_shown")
+                  "background_opacity", "background_shown", "map_opacity", "map_shown",
+                  "wall_material", "ceiling_material", "ceiling_color",
+                  "ceiling_thickness_mm")
 
     def validate(self, attrs):
         from .floor_stacks import clash_message, location_error, name_clash, name_taken
@@ -14149,11 +14213,19 @@ class FloorPlanSerializer(
         inst = self.instance
         if inst is not None and inst.kind == "view":
             shown = self.to_representation(inst)
-            fixed = [k for k in self.VIEW_FIXED if k in attrs and attrs[k] != shown.get(k)]
+            def differs(k):
+                now, want = shown.get(k), attrs[k]
+                if k.endswith("_material"):
+                    now, want = (now or {}).get("id"), str(want.pk) if want else None
+                return now != want
+
+            fixed = [k for k in self.VIEW_FIXED if k in attrs and differs(k)]
             if fixed:
                 src = inst.source.name if inst.source_id else "its source"
                 raise serializers.ValidationError({
-                    k: f"A view takes this from {src}. Change it there." for k in fixed
+                    f"{k}_id" if k.endswith("_material") else k:
+                        f"A view takes this from {src}. Change it there."
+                    for k in fixed
                 })
             for k in self.VIEW_FIXED:
                 attrs.pop(k, None)
@@ -14272,6 +14344,8 @@ class FloorPlanSerializer(
                   "stack", "stack_id", "floor_order", "elevation_mm", "elevation",
                   "slab_mm", "align_dx", "align_dy", "align_rot",
                   "grid_width", "grid_height", "cell_mm", "ceiling_mm",
+                  "wall_material", "wall_material_id", "ceiling_material",
+                  "ceiling_material_id", "ceiling_color", "ceiling_thickness_mm",
                   "layout_mode", "background_image",
                   "background_opacity", "background_shown", "base_map", "map_opacity",
                   "map_shown", "map_visible", "map_levels", "frame_extent", "state", "description",
@@ -15521,6 +15595,17 @@ class FloorPlanWallSerializer(NumIdModelSerializer):
         write_only=True, required=False, allow_null=True,
     )
 
+    material = serializers.SerializerMethodField()
+    material_id = TenantScopedPrimaryKeyRelatedField(
+        source="material", queryset=BuildingMaterial.objects.all(),
+        write_only=True, required=False, allow_null=True,
+    )
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_material(self, obj):
+        """Its own material. Null: the plan's ``wall_material``."""
+        return building_material_ref(obj.material)
+
     def validate_points(self, v):
         return validate_plan_points(v)
 
@@ -15607,7 +15692,8 @@ class FloorPlanWallSerializer(NumIdModelSerializer):
     class Meta:
         model = FloorPlanWall
         fields = ["id", "floor_plan_id", "label", "points", "height_mm",
-                  "thickness_mm", "color", "openings", "exterior", "source_area",
+                  "thickness_mm", "material", "material_id", "color", "openings",
+                  "exterior", "source_area",
                   "source_area_id", "created_at", "updated_at"]
         read_only_fields = ["id", "source_area", "created_at", "updated_at"]
 

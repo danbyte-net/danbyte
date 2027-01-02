@@ -18,7 +18,7 @@ from core.trial import KeptLocal
 TAKEN: frozenset[str] = frozenset({
     # Places
     "api.region", "api.site", "api.location", "api.locationtype", "api.room", "api.zone",
-    "api.areatype", "api.sitemarker", "api.sitemapoutline",
+    "api.areatype", "api.buildingmaterial", "api.sitemarker", "api.sitemapoutline",
     # Racks and devices
     "api.rack", "api.rackrole", "api.racktype", "api.racktypeaccessory", "api.cabinet",
     "api.cabinetrole", "api.cabinettype", "api.device", "api.devicerole", "api.devicetype",

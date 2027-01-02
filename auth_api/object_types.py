@@ -149,6 +149,7 @@ _ENTRIES: list[tuple[str, str, str]] = [
     ("api.Location", "Locations", "Organization"),
     ("api.LocationType", "Location types", "Organization"),
     ("api.AreaType", "Area types", "Organization"),
+    ("api.BuildingMaterial", "Building materials", "Organization"),
     ("api.Room", "Rooms", "Organization"),
     ("api.Contact", "Contacts", "Organization"),
     ("api.ContactGroup", "Contact groups", "Organization"),

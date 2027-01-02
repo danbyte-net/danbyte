@@ -237,6 +237,12 @@ def _bearing(dx: float, dy: float) -> float:
     return math.degrees(math.atan2(dx, -dy)) % 360
 
 
+def wall_thickness_mm(wall, plan) -> float:
+    """A wall's own thickness, else its material's (its own or the plan's)."""
+    material = wall.material or plan.wall_material
+    return wall.thickness_mm or (material and material.thickness_mm) or WALL_THICKNESS_MM
+
+
 def _wall_bearing(tile, plan) -> float | None:
     """The way the wall behind ``tile`` faces, None without one in reach."""
     cell = float(plan.cell_mm)
@@ -245,14 +251,14 @@ def _wall_bearing(tile, plan) -> float | None:
     front = (math.sin(rad), -math.cos(rad))
     depth = tile.width if round(tile.orientation / 90) % 2 else tile.height
     best = None
-    for wall in plan.walls.all():
+    for wall in plan.walls.select_related("material"):
         hit = nearest_on(wall.points, centre)
         if hit is None:
             continue
         seg, _, at = hit
         off = (centre[0] - at[0], centre[1] - at[1])
         d = math.hypot(*off) * cell
-        half = (wall.thickness_mm or WALL_THICKNESS_MM) / 2
+        half = wall_thickness_mm(wall, plan) / 2
         if d > half + depth * cell / 2 + WALL_REACH_MM:
             continue
         a, b = wall.points[seg], wall.points[seg + 1]
