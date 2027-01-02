@@ -598,7 +598,7 @@ def _oncall(*rows, minutes=None):
     return compose(Mail(
         contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
         rows=[SimpleNamespace(
-            reason=reason, step=step, alert=alert, alert_id=n if alert else None,
+            pk=n, reason=reason, step=step, alert=alert, alert_id=n if alert else None,
             incident=incident, incident_id=EXAMPLE_ID if incident else None, team=team,
             team_id=EXAMPLE_ID) for n, (reason, step, alert, incident) in enumerate(rows, 1)],
         token="example", link_hash="", next_minutes=minutes, turns={
@@ -648,7 +648,7 @@ def _oncall_problem():
     return compose(Mail(
         contact=SimpleNamespace(user=None, name="Anna Berg", email="anna@example.com"),
         rows=[SimpleNamespace(
-            reason="on_call", step=1, alert=None, alert_id=None, incident=None, incident_id=None,
+            pk=1, reason="on_call", step=1, alert=None, alert_id=None, incident=None, incident_id=None,
             problem=_problem(), problem_id=EXAMPLE_ID, team_id=EXAMPLE_ID,
             team=SimpleNamespace(name="Servers", tenant=None))],
         token="example", link_hash="", next_minutes=15))
