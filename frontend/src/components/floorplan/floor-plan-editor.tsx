@@ -92,6 +92,10 @@ import { PlanDialogs } from "./plan-dialogs"
 import { PlanHeader } from "./plan-header"
 import { createExplodeStore } from "./level-explode"
 import { LevelPanel } from "./level-panel"
+import { buildingBox, carryView } from "./building-frame"
+import type { BuildingView, PlanView } from "./building-frame"
+import { tileIsZone } from "./canvas-geometry"
+import { planTilePose, poseBounds } from "./tile-pose"
 import type { OnionSide } from "./level-panel"
 import { readLevelMode, storeLevelMode } from "./level-mode"
 import { neighbours } from "./levels"
@@ -251,12 +255,12 @@ export function FloorPlanEditor({
   // mounted when the level changes.
   const stackData = data.stack.data
   const aligned = !!stackData?.aligned && plan?.kind !== "view"
+  // The room opens on the building, so it waits for what its levels are.
+  const stackReady = !stackId || !data.stack.isPending
   const [onion, setOnion] = useState<OnionSide>("off")
   const [levelMode, setLevelMode] = useState(readLevelMode)
   // The 3D explode lives outside React state: the slider and Animate
   // levels move it without re-rendering this editor or the 3D scene.
-  // The room opens on the building, so it waits for what its levels are.
-  const stackReady = !stackId || !data.stack.isPending
   const [explode] = useState(createExplodeStore)
   const levelNb = useMemo(
     () => (stackData ? neighbours(stackData.floors, id) : null),
@@ -483,6 +487,33 @@ export function FloorPlanEditor({
     () => pickVisibleTiles(tiles, hidden),
     [tiles, hidden]
   )
+  // A building's 2D view: what it opens on, and the view that goes along
+  // from level to level.
+  const lastView = useRef<PlanView | null>(null)
+  const contents = data.contentsQuery.data
+  const buildingView = useMemo<BuildingView | null>(() => {
+    const floors = stackData?.floors
+    const me = floors?.find((f) => f.id === id)
+    if (!aligned || !me || floors!.length < 2) return null
+    const ready = !!contents
+    const hiddenIds = new Set(hidden.tiles)
+    return {
+      box: !ready
+        ? undefined
+        : buildingBox({
+            walls: isDirty ? wallRows : contents.walls,
+            objects: (isDirty ? tiles : contents.tiles)
+              .filter((t) => !tileIsZone(t) && !hiddenIds.has(t.id))
+              .map((t) => poseBounds(planTilePose(t))),
+            cellMm: me.cell_mm ?? 600,
+          }),
+      view: lastView,
+      carry: (from, size) => {
+        const was = floors!.find((f) => f.id === from.plan)
+        return was ? carryView(from.t, size, was, me) : null
+      },
+    }
+  }, [aligned, stackData, id, contents, isDirty, tiles, wallRows, hidden.tiles])
   // The plan's trays with the runs the draft keeps as new ones, and its
   // cables with the routes the draft applied - drawn until Save.
   const cableDraft = ed.draft.cables
@@ -846,9 +877,11 @@ export function FloorPlanEditor({
   // a trace, which keeps its framing.
   useEffect(() => {
     if (tileParam || traceParam || areaParam || trayParam) return
-    const frame = requestAnimationFrame(() => canvasApi.current?.fit())
+    const frame = requestAnimationFrame(() =>
+      aligned ? canvasApi.current?.refit?.() : canvasApi.current?.fit()
+    )
     return () => cancelAnimationFrame(frame)
-  }, [racksOpen, tileParam, traceParam, areaParam, trayParam])
+  }, [racksOpen, aligned, tileParam, traceParam, areaParam, trayParam])
 
   // ?area=<id> → open it (its room in the map panel) and frame it, once the
   // areas have landed.
@@ -1912,6 +1945,7 @@ export function FloorPlanEditor({
               structure={structure}
               outline={editing ? outline : undefined}
               onion={onionLayer}
+              building={buildingView}
               prefs={prefs}
               liveState={liveState.data ?? null}
               trays={planTrays}

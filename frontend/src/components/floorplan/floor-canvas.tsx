@@ -92,6 +92,7 @@ import {
 import { MuteFilter, muteFilterId, mutesBasemap } from "./background-look"
 import { OnionLayer } from "./onion-layer"
 import type { OnionSkin } from "./onion-layer"
+import type { BuildingView } from "./building-frame"
 import { PlanLabelsLayer, useSettled } from "./plan-labels-layer"
 import { resolveAreaNameLook } from "./area-name-style"
 import { layoutPlanLabels } from "./plan-label-pass"
@@ -194,6 +195,7 @@ import { CableChooser } from "./cable-chooser"
 import type { CableChooserAt } from "./cable-chooser"
 import type { CableColorBy, CableRoute, CableStub } from "./cable-draw"
 import { usePanZoom } from "./use-pan-zoom"
+import type { Transform } from "./use-pan-zoom"
 import { RACK_REACH, useShapeGestures } from "./use-shape-gestures"
 import type { ShapeTool } from "./use-shape-gestures"
 import type { NewAreaGeometry } from "./use-shape-edits"
@@ -250,6 +252,9 @@ const NO_STRUCT: StructShape[] = []
 /** Imperative handle for parent-driven camera moves (fit, focus a tile). */
 export interface FloorCanvasApi {
   fit: () => void
+  /** Fit again what the last fit showed, if the view has not moved since:
+   * the canvas got another size. */
+  refit?: () => void
   /** Fit a box in cell units (a plan's content) instead of the grid. */
   fitBox?: (box: { x: number; y: number; w: number; h: number }) => void
   /** Centre and zoom onto the tile; returns where it now stands on screen
@@ -412,6 +417,9 @@ export interface FloorCanvasProps {
   onCreateRaisedPolygon?: (points: [number, number][]) => void
   /** Another level of an aligned floor plan, drawn faintly under this one. */
   onion?: OnionSkin | null
+  /** A level of a building: the view opens on the building, a second fit
+   * shows the whole grid, and another level keeps the view. */
+  building?: BuildingView | null
   selectedAreaId?: string | null
   /** Structure mode: a raised floor was clicked. */
   onSelectArea?: (id: string | null) => void
@@ -749,6 +757,7 @@ export function FloorCanvas({
   detail = "full",
   muteBackground = false,
   onion = null,
+  building = null,
   mode = "layout",
   trays = [],
   showTrays = true,
@@ -856,6 +865,7 @@ export function FloorCanvas({
     endPan,
     toWorld,
     fitTo,
+    limitTo,
     animateTo,
     pinchDown,
     pinchMove,
@@ -1397,6 +1407,35 @@ export function FloorCanvas({
     const id = hit?.room.id ?? null
     if (id !== hotArea) setHotArea(id)
   }
+  // The view the last fit went to; the same object while nothing moved it.
+  const fitted = useRef<{ t: Transform; whole: boolean } | null>(null)
+  const box = building?.box ?? null
+  /** Fit the plan: its grid, or the building on it - and with `again` the
+   * grid when that is what is shown already. */
+  const fitView = useCallback(
+    (how: { animate?: boolean; again?: boolean; whole?: boolean } = {}) => {
+      const was = fitted.current
+      const whole =
+        !box ||
+        !!how.whole ||
+        (!!how.again && !!was && !was.whole && was.t === tNow.current)
+      const to = whole
+        ? fitTo(svgRef.current, gw, gh, how.animate)
+        : fitTo(
+            svgRef.current,
+            (box.maxX - box.minX) * CELL,
+            (box.maxY - box.minY) * CELL,
+            how.animate,
+            box.minX * CELL,
+            box.minY * CELL
+          )
+      // Out to the whole grid, also from the building.
+      if (!whole) limitTo(svgRef.current, gw, gh)
+      if (to) fitted.current = { t: to, whole }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fitTo, limitTo, gw, gh, box?.minX, box?.minY, box?.maxX, box?.maxY]
+  )
   // 0 or Home: the whole plan, eased (View; a field keeps its keys).
   useEffect(() => {
     if (editable) return
@@ -1411,11 +1450,11 @@ export function FloorCanvas({
         return
       if (!svgRef.current?.isConnected) return
       e.preventDefault()
-      fitTo(svgRef.current, gw, gh, true)
+      fitView({ animate: true, again: true })
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [editable, fitTo, gw, gh])
+  }, [editable, fitView])
 
   const shapeG = useShapeGestures({
     svgRef,
@@ -1705,10 +1744,39 @@ export function FloorCanvas({
       ? (tiles.find((x) => x.id === selectedId) ?? null)
       : null
 
-  // Fit the grid on first mount (and when the plan changes identity).
+  // Fit the grid on first mount (and when the plan changes identity) - but
+  // a level of a building takes the view over from the one before it.
   useEffect(() => {
-    fitTo(svgRef.current, gw, gh)
+    const r = svgRef.current?.getBoundingClientRect()
+    const from = building?.view.current
+    const kept =
+      from && r?.width ? building.carry(from, [r.width, r.height]) : null
+    if (!kept) {
+      fitView()
+      return
+    }
+    limitTo(svgRef.current, gw, gh)
+    fitted.current = null
+    setT(kept)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan.id])
+  // What stands on the level has landed: open on that, unless the view was
+  // moved in the meantime.
+  const openedOn = useRef<string | null>(null)
+  const boxKnown = building?.box !== undefined
+  useEffect(() => {
+    if (!boxKnown || openedOn.current === plan.id) return
+    openedOn.current = plan.id
+    if (fitted.current && fitted.current.t === tNow.current) fitView()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boxKnown, plan.id])
+  // The view as it is now, for the level that comes after this one.
+  const firstT = useRef(t)
+  useEffect(() => {
+    if (building && t !== firstT.current)
+      building.view.current = { plan: plan.id, t }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t])
 
   // React attaches onWheel as a PASSIVE listener, so the zoom handler's
   // preventDefault is silently ignored and the page scrolls under the zoom -
@@ -1727,7 +1795,11 @@ export function FloorCanvas({
   useEffect(() => {
     if (!apiRef) return
     apiRef.current = {
-      fit: () => fitTo(svgRef.current, gw, gh),
+      fit: () => fitView({ again: true }),
+      refit: () => {
+        if (fitted.current?.t === tNow.current)
+          fitView({ whole: fitted.current.whole })
+      },
       fitBox: (b) =>
         fitTo(
           svgRef.current,
@@ -1774,7 +1846,7 @@ export function FloorCanvas({
         })
       },
     }
-  }, [apiRef, fitTo, setT, gw, gh])
+  }, [apiRef, fitTo, fitView, setT])
   /** A tray's cables drawn on this plan (the reader's; hidden ones are
    * only counted). */
   const trayCableIds = (tray: FloorPlanTray) => {
@@ -2906,7 +2978,7 @@ export function FloorCanvas({
               "[data-area],[data-tile],[data-icon-cluster],[data-grown],[data-row-symbol],[data-hall-symbol],[data-label]"
             )
           )
-            fitTo(svgRef.current, gw, gh, true)
+            fitView({ animate: true, again: true })
         }}
         onContextMenu={handleContextMenu}
         style={{
@@ -4237,7 +4309,7 @@ export function FloorCanvas({
             )}
             <DropdownMenuItem
               onSelect={() => {
-                fitTo(svgRef.current, gw, gh)
+                fitView({ again: true })
                 setCtxMenu(null)
               }}
             >
