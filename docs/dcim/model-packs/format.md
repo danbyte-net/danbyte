@@ -455,7 +455,7 @@ pathways:
 | `wall:bracket` | The plate of a wall cabinet |
 | `label:u` | One unit of the strip with unit numbers |
 | `channel:0u:<side>:<face>` | An empty where a vertical PDU hangs, with `danbyte_depth` and `danbyte_len_u`. A `pdu:bracket` can be under it |
-| `path:vertical:<side>:<face>` | A cable manager. Its empty `path` has `danbyte_inner_w`, `danbyte_inner_d` and `danbyte_kind` |
+| `path:vertical:<side>:<face>` | A cable manager. Its empty `path` has `danbyte_inner_w`, `danbyte_inner_d` and `danbyte_kind`. A `front` one moves with the front posts. A `rear` one stays with the frame, unless `path` has `danbyte_on_rail: true` |
 | `path:vertical:<side>:<face>:cover` | Its cover |
 | `entry:<top, bottom or side>:<name>` | An opening for cables, with `danbyte_w`, `danbyte_h` and `danbyte_kind` |
 

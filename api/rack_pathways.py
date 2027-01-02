@@ -262,6 +262,8 @@ def _vertical_geo(doc, world, i, path, ex, item, front) -> dict | None:
     pitch = _num(ex.get("danbyte_pitch_mm"))
     if pitch is not None and 5 <= pitch <= 500:
         geo["pitch_mm"] = round(pitch, 2)
+    if ex.get("danbyte_on_rail") is True:
+        geo["on_rail"] = True
     return geo
 
 
@@ -749,6 +751,11 @@ def _vertical_place(it: dict, room: Room, ref: dict) -> dict:
         d0, d1 = float(geo["d0"]), float(geo["d1"])
         if it["face"] == "rear":
             y0, y1 = room.depth - (ref_d - d0), room.depth - (ref_d - d1)
+            if geo.get("on_rail") and room.fit:
+                # Screwed to the rear posts, which the kit has as far from its
+                # rear as the front ones are from its front.
+                moved = room.rail_rear - (room.depth - min(inset, room.depth / 2))
+                y0, y1 = y0 + moved, y1 + moved
         else:
             # From the front rail, as the kit stands it from its own.
             y0 = room.rail_front + (d0 - inset)

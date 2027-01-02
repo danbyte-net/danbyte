@@ -522,6 +522,13 @@ class LookTests(_Base):
         self.assertEqual(place(kit, geo), (80, 990, 10, 90))
         self.assertEqual(place(kit, geo, rail_front_mm=273, rail_depth_mm=700),
                          (273, 973, 203, 283))
+        # A rear one only when it hangs on the rear posts.
+        rear = {**geo, "geo": {**geo["geo"], "d0": 980, "d1": 1060}}
+        on_rail = {**rear, "geo": {**rear["geo"], "on_rail": True}}
+        posts = {"rail_front_mm": 273, "rail_depth_mm": 600}
+        self.assertEqual(place(kit, rear, "rear", **posts)[1:], (873, 980, 1060))
+        self.assertEqual(place(kit, on_rail, "rear", **posts)[1:], (873, 863, 943))
+        self.assertEqual(place(kit, on_rail, "rear")[1:], (990, 980, 1060))
         # Without a kit, by as much as the posts moved; the rear ones stay.
         front, _, y0, _ = place(None, {})
         moved = place(None, {}, rail_front_mm=273)
