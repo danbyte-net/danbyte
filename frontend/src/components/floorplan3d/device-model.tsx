@@ -224,6 +224,31 @@ export async function parseModel(buf: ArrayBuffer): Promise<THREE.Group> {
  */
 export const CUTOUT_ALPHA_TEST = 0.25
 
+/**
+ * three sharpens coverage to all or nothing around the cut-off. Right up
+ * close; but where a pixel is larger than the mask's own, the mask's value
+ * there is already how much of the pixel is metal, and sharpening it turns
+ * a far perforated door to grain - twice, with the rear door behind it. So
+ * from there on the coverage is the value itself: a far mesh is an even,
+ * part see-through screen. Changed in three's own chunk, as a clone of a
+ * material (rack-kit's colours) drops a shader change of its own.
+ */
+const SHARPENED =
+  "diffuseColor.a = smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a );"
+THREE.ShaderChunk.alphatest_fragment =
+  THREE.ShaderChunk.alphatest_fragment.replace(
+    SHARPENED,
+    `float meshShare = diffuseColor.a;
+	${SHARPENED}
+	#ifdef USE_MAP
+		vec2 maskTexels = vec2( textureSize( map, 0 ) );
+		vec2 maskDx = dFdx( vMapUv ) * maskTexels;
+		vec2 maskDy = dFdy( vMapUv ) * maskTexels;
+		float maskLod = 0.5 * log2( max( max( dot( maskDx, maskDx ), dot( maskDy, maskDy ) ), 1e-8 ) );
+		diffuseColor.a = mix( diffuseColor.a, meshShare, clamp( maskLod, 0.0, 1.0 ) );
+	#endif`
+  )
+
 export function smoothCutouts(obj: THREE.Object3D) {
   obj.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return

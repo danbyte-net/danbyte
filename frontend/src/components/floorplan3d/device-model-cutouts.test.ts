@@ -28,4 +28,14 @@ describe("cut-out materials", () => {
     // A clone (rack-kit recolours its parts) keeps it.
     expect(perforated.clone().alphaToCoverage).toBe(true)
   })
+
+  it("keep the mask's own share of a pixel once it is smaller than one", () => {
+    const chunk = THREE.ShaderChunk.alphatest_fragment
+    expect(chunk).toContain("float meshShare = diffuseColor.a;")
+    // Still three's own sharpening up close, in the same branch.
+    expect(chunk.indexOf("meshShare")).toBeGreaterThan(
+      chunk.indexOf("#ifdef ALPHA_TO_COVERAGE")
+    )
+    expect(chunk).toContain("smoothstep( alphaTest")
+  })
 })
