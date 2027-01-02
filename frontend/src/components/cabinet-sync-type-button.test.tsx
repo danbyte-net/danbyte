@@ -50,6 +50,8 @@ const cabinet = (patch: Partial<Cabinet> = {}): Cabinet => ({
   outer_height_mm: 700,
   outer_depth_mm: 210,
   rails: [],
+  ducts: [],
+  holes: [],
   description: "",
   document_count: 0,
   device_count: 0,
@@ -166,7 +168,13 @@ describe("useCabinetSyncType", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }))
     await waitFor(() => expect(calls).toHaveLength(2))
-    expect(calls[1].body).toEqual({ apply: true, sizes: true, rails: true })
+    expect(calls[1].body).toEqual({
+      apply: true,
+      sizes: true,
+      rails: true,
+      ducts: false,
+      holes: false,
+    })
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith(
         "Synced - added R3 · moved R1 · 1 size"
@@ -180,7 +188,61 @@ describe("useCabinetSyncType", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Apply sizes" }))
     fireEvent.click(screen.getByRole("button", { name: "Apply" }))
     await waitFor(() => expect(calls).toHaveLength(2))
-    expect(calls[1].body).toEqual({ apply: true, sizes: false, rails: true })
+    expect(calls[1].body).toEqual({
+      apply: true,
+      sizes: false,
+      rails: true,
+      ducts: false,
+      holes: false,
+    })
+  })
+
+  it("lists the ducts and holes beside the rails", async () => {
+    diff = {
+      ducts: {
+        add: ["D2"],
+        update: [
+          {
+            label: "D1",
+            changes: {
+              orientation: { cabinet: "vertical", type: "horizontal" },
+              lid: { cabinet: false, type: true },
+            },
+          },
+        ],
+        blocked: [{ label: "D3", changes: {}, reason: "Lies over plc-1." }],
+        extra: [],
+      },
+      holes: {
+        add: [],
+        update: [
+          {
+            label: "H1",
+            changes: { height_mm: { cabinet: null, type: 40 } },
+          },
+        ],
+        blocked: [],
+        extra: ["H9"],
+      },
+    }
+    renderButton()
+    const text = (await openPreview()).textContent
+    expect(text).toContain("AddD2")
+    expect(text).toContain("D1 directionVertical→ Horizontal")
+    expect(text).toContain("D1 lidNo→ Yes")
+    expect(text).toContain("D3Lies over plc-1.")
+    expect(text).toContain("H1 height-→ 40 mm")
+    expect(text).toContain("Not on the type, keptH9")
+    fireEvent.click(screen.getByRole("checkbox", { name: "Apply ducts" }))
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }))
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1].body).toEqual({
+      apply: true,
+      sizes: false,
+      rails: false,
+      ducts: false,
+      holes: true,
+    })
   })
 
   it("says so when the cabinet matches its type", async () => {
@@ -235,7 +297,13 @@ describe("useCabinetSyncType", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }))
     await waitFor(() => expect(calls).toHaveLength(2))
     // No size differs, so only the rails apply.
-    expect(calls[1].body).toEqual({ apply: true, sizes: false, rails: true })
+    expect(calls[1].body).toEqual({
+      apply: true,
+      sizes: false,
+      rails: true,
+      ducts: false,
+      holes: false,
+    })
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Synced - moved R1")
     )

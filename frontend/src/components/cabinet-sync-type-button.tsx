@@ -8,8 +8,8 @@ import { syncCabinetFromType } from "@/lib/api"
 import type {
   Cabinet,
   CabinetSizes,
+  CabinetSyncChanges,
   CabinetSyncDiff,
-  CabinetSyncRailField,
   DinProfile,
 } from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
@@ -37,26 +37,69 @@ const SIZE_LABEL: Record<keyof CabinetSizes, string> = {
   outer_depth_mm: "Outer depth",
 }
 
-const RAIL_FIELD_LABEL: Record<CabinetSyncRailField, string> = {
-  profile: "Profile",
-  x_mm: "Left end",
-  y_mm: "Centreline",
-  length_mm: "Length",
-}
-const RAIL_FIELDS = Object.keys(RAIL_FIELD_LABEL) as CabinetSyncRailField[]
+type SetKind = "rails" | "ducts" | "holes"
+type Kind = "sizes" | SetKind
+type Value = number | string | boolean | null
 
-const mm = (v: number | string | null) => (v == null ? "-" : `${v} mm`)
+/** The sets a type gives its cabinets, and what each field of one is called. */
+const SETS: { kind: SetKind; title: string; fields: Record<string, string> }[] =
+  [
+    {
+      kind: "rails",
+      title: "Rails",
+      fields: {
+        profile: "profile",
+        x_mm: "left end",
+        y_mm: "centreline",
+        length_mm: "length",
+      },
+    },
+    {
+      kind: "ducts",
+      title: "Ducts",
+      fields: {
+        orientation: "direction",
+        x_mm: "left",
+        y_mm: "top",
+        length_mm: "length",
+        width_mm: "width",
+        depth_mm: "depth",
+        slotted: "slotted",
+        lid: "lid",
+      },
+    },
+    {
+      kind: "holes",
+      title: "Holes",
+      fields: {
+        side: "side",
+        shape: "shape",
+        along_mm: "along",
+        across_mm: "across",
+        width_mm: "width",
+        height_mm: "height",
+      },
+    },
+  ]
 
-const railValue = (field: CabinetSyncRailField, v: number | string) =>
-  field === "profile"
-    ? ((PROFILE_LABELS[v as DinProfile] as string | undefined) ?? String(v))
-    : mm(v)
+const mm = (v: Value) => (v == null ? "-" : `${v} mm`)
+
+const shown = (field: string, v: Value) =>
+  typeof v === "boolean"
+    ? v
+      ? "Yes"
+      : "No"
+    : field.endsWith("_mm")
+      ? mm(v)
+      : field === "profile"
+        ? ((PROFILE_LABELS[v as DinProfile] as string | undefined) ?? String(v))
+        : String(v ?? "-").replace(/^./, (c) => c.toUpperCase())
 
 /**
  * Re-align a cabinet with its type - the cabinet twin of the rack's Sync
- * type. Dry run first: the dialog shows the sizes that differ and the rails
- * the type would add or move before anything is written. Rails the type
- * does not name are reported and left alone; a sync never removes one. A
+ * type. Dry run first: the dialog shows the sizes that differ and the rails,
+ * ducts and holes the type would add or move before anything is written. Any
+ * the type does not name are reported and left alone; a sync never removes one. A
  * move the devices on a rail would not survive is listed as blocked, with
  * the reason, and skipped.
  */
@@ -64,30 +107,29 @@ export function useCabinetSyncType(cabinet: Cabinet) {
   const qc = useQueryClient()
   const { canDo } = useMe()
   const [diff, setDiff] = useState<CabinetSyncDiff | null>(null)
-  const [withSizes, setWithSizes] = useState(true)
-  const [withRails, setWithRails] = useState(true)
+  const [off, setOff] = useState<ReadonlySet<Kind>>(new Set())
 
   const check = useMutation({
     mutationFn: () => syncCabinetFromType(cabinet.id),
     onSuccess: (r) => {
-      setWithSizes(true)
-      setWithRails(true)
+      setOff(new Set())
       setDiff(r.diff)
     },
     onError: (err) => apiErrorToast(err),
   })
 
   const apply = useMutation({
-    mutationFn: (parts: { sizes: boolean; rails: boolean }) =>
+    mutationFn: (parts: Record<Kind, boolean>) =>
       syncCabinetFromType(cabinet.id, { apply: true, ...parts }),
     onSuccess: (_r, parts) => {
       invalidateCabinetViews(qc)
       invalidateObjectQueries(qc, cabinet.id)
       const sized = parts.sizes ? Object.keys(diff?.sizes ?? {}).length : 0
-      const added = parts.rails ? (diff?.rails?.add ?? []) : []
-      const moved = parts.rails
-        ? (diff?.rails?.update ?? []).map((u) => u.label)
-        : []
+      const sets = SETS.flatMap(({ kind }) =>
+        parts[kind] && diff?.[kind] ? [diff[kind]] : []
+      )
+      const added = sets.flatMap((p) => p.add)
+      const moved = sets.flatMap((p) => p.update.map((u) => u.label))
       const done = [
         added.length ? `added ${added.join(", ")}` : "",
         moved.length ? `moved ${moved.join(", ")}` : "",
@@ -108,19 +150,61 @@ export function useCabinetSyncType(cabinet: Cabinet) {
     keyof CabinetSizes,
     { cabinet: number | null; type: number | null },
   ][]
-  const add = diff?.rails?.add ?? []
-  const update = diff?.rails?.update ?? []
-  const blocked = diff?.rails?.blocked ?? []
-  const extra = diff?.rails?.extra ?? []
+  const sets = SETS.map((s) => ({
+    ...s,
+    add: diff?.[s.kind]?.add ?? [],
+    update: diff?.[s.kind]?.update ?? [],
+    blocked: diff?.[s.kind]?.blocked ?? [],
+    extra: diff?.[s.kind]?.extra ?? [],
+  }))
+  const blocked = sets.flatMap((s) => s.blocked.map((b) => ({ ...b, set: s })))
+  const extra = sets.flatMap((s) => s.extra)
   const hasSizes = sizes.length > 0
-  const hasRails = add.length > 0 || update.length > 0
+  const differ: Kind[] = [
+    ...(hasSizes ? ["sizes" as const] : []),
+    ...sets
+      .filter((s) => s.add.length > 0 || s.update.length > 0)
+      .map((s) => s.kind),
+  ]
   // Nothing to apply - which is not the same as matching the type while a
   // blocked move is outstanding.
-  const inStep = !hasSizes && !hasRails
-  // Both parts differ: each can be left out.
-  const pick = hasSizes && hasRails
-  const sizesOn = hasSizes && (!pick || withSizes)
-  const railsOn = hasRails && (!pick || withRails)
+  const inStep = differ.length === 0
+  // More than one part differs: each can be left out.
+  const pick = differ.length > 1
+  const isOn = (k: Kind) => differ.includes(k) && (!pick || !off.has(k))
+  const tick = (k: Kind) =>
+    pick
+      ? {
+          checked: !off.has(k),
+          onCheckedChange: (v: boolean) =>
+            setOff((o) => {
+              const next = new Set(o)
+              if (v) next.delete(k)
+              else next.add(k)
+              return next
+            }),
+        }
+      : {}
+  /** The fields that differ, each on its line. */
+  const changesOf = (
+    label: string,
+    fields: Record<string, string>,
+    changes: CabinetSyncChanges,
+    kept?: boolean
+  ) =>
+    Object.entries(fields).flatMap(([field, name]) =>
+      field in changes
+        ? [
+            <Change
+              key={`${label}-${field}`}
+              label={`${label} ${name}`}
+              from={shown(field, changes[field].cabinet)}
+              to={shown(field, changes[field].type)}
+              kept={kept}
+            />,
+          ]
+        : []
+    )
 
   const close = () => {
     if (!apply.isPending) setDiff(null)
@@ -158,11 +242,7 @@ export function useCabinetSyncType(cabinet: Cabinet) {
           )}
 
           {hasSizes && (
-            <Part
-              title="Sizes"
-              checked={pick ? withSizes : undefined}
-              onCheckedChange={setWithSizes}
-            >
+            <Part title="Sizes" {...tick("sizes")}>
               {sizes.map(([field, v]) => (
                 <Change
                   key={field}
@@ -174,55 +254,35 @@ export function useCabinetSyncType(cabinet: Cabinet) {
             </Part>
           )}
 
-          {hasRails && (
-            <Part
-              title="Rails"
-              checked={pick ? withRails : undefined}
-              onCheckedChange={setWithRails}
-            >
-              {add.length > 0 && (
-                <div className="flex items-baseline gap-2">
-                  <span className="min-w-28 text-muted-foreground">Add</span>
-                  <span>{add.join(", ")}</span>
-                </div>
-              )}
-              {update.map((u) =>
-                RAIL_FIELDS.flatMap((field) => {
-                  const v = u.changes[field]
-                  return v
-                    ? [
-                        <Change
-                          key={`${u.label}-${field}`}
-                          label={`${u.label} ${RAIL_FIELD_LABEL[field].toLowerCase()}`}
-                          from={railValue(field, v.cabinet)}
-                          to={railValue(field, v.type)}
-                        />,
-                      ]
-                    : []
-                })
-              )}
-            </Part>
+          {sets.map(
+            ({ kind, title, fields, add, update }) =>
+              differ.includes(kind) && (
+                <Part key={kind} title={title} {...tick(kind)}>
+                  {add.length > 0 && (
+                    <div className="flex items-baseline gap-2">
+                      <span className="min-w-28 text-muted-foreground">
+                        Add
+                      </span>
+                      <span>{add.join(", ")}</span>
+                    </div>
+                  )}
+                  {update.flatMap((u) => changesOf(u.label, fields, u.changes))}
+                </Part>
+              )
           )}
 
           {blocked.length > 0 && (
             <Part title="Blocked, kept">
               {blocked.map((b) => (
-                <div key={b.label} data-blocked={b.label} className="grid">
-                  {RAIL_FIELDS.flatMap((field) => {
-                    const v = b.changes[field]
-                    return v
-                      ? [
-                          <Change
-                            key={field}
-                            label={`${b.label} ${RAIL_FIELD_LABEL[field].toLowerCase()}`}
-                            from={railValue(field, v.cabinet)}
-                            to={railValue(field, v.type)}
-                            kept
-                          />,
-                        ]
-                      : []
-                  })}
-                  <p className="text-xs text-amber-600 dark:text-amber-400">
+                <div
+                  key={`${b.set.kind}-${b.label}`}
+                  data-blocked={b.label}
+                  className="grid"
+                >
+                  {Object.keys(b.changes).length > 0
+                    ? changesOf(b.label, b.set.fields, b.changes, true)
+                    : b.label}
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
                     {b.reason}
                   </p>
                 </div>
@@ -243,8 +303,15 @@ export function useCabinetSyncType(cabinet: Cabinet) {
           </Button>
           {!inStep && (
             <Button
-              disabled={apply.isPending || (!sizesOn && !railsOn)}
-              onClick={() => apply.mutate({ sizes: sizesOn, rails: railsOn })}
+              disabled={apply.isPending || !differ.some(isOn)}
+              onClick={() =>
+                apply.mutate({
+                  sizes: isOn("sizes"),
+                  rails: isOn("rails"),
+                  ducts: isOn("ducts"),
+                  holes: isOn("holes"),
+                })
+              }
             >
               {apply.isPending ? "Applying…" : "Apply"}
             </Button>

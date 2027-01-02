@@ -67,6 +67,8 @@ function cabinet(patch: Partial<Cabinet> = {}): Cabinet {
     outer_height_mm: 700,
     outer_depth_mm: 210,
     rails: [],
+    ducts: [],
+    holes: [],
     description: "",
     document_count: 0,
     device_count: 0,

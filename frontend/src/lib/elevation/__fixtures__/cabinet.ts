@@ -28,6 +28,8 @@ export const cabinet: ElevationCabinet = {
   outer_height_mm: 660,
   site: { name: "Plant 1" },
   location: { name: "Hall B" },
+  ducts: [],
+  holes: [],
   rails: [
     rail("r1", "R1", 0, 100, 500),
     rail("r2", "R2", 20, 300, 460),

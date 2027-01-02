@@ -54,6 +54,8 @@ export function DeviceCabinetCard({ device }: { device: Device }) {
           outerWidth={c.outer_width_mm}
           outerHeight={c.outer_height_mm}
           rails={c.rails.map((r) => ({ key: r.id, ...r }))}
+          ducts={c.ducts.map((d) => ({ key: d.id, ...d }))}
+          holes={c.holes.map((h) => ({ key: h.id, ...h }))}
           railLabels={false}
           className="max-h-80"
         >

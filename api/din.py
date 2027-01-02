@@ -123,16 +123,17 @@ def check_fit(rails: list[dict], width, height, *, field_for_axis: dict | None =
     raise ValidationError(out)
 
 
-def save_rails(rails_manager, items: list[dict]) -> None:
+def save_rails(rails_manager, items: list[dict], fields=RAIL_FIELDS) -> None:
     """Make the parent's rails exactly ``items``: an item with the id of one
-    of them updates it, any other item is a new rail, and the rest go."""
+    of them updates it, any other item is a new rail, and the rest go. Its
+    wiring ducts are kept the same way, with their own ``fields``."""
     existing = {r.id: r for r in rails_manager.all()}
     keep = {item["id"] for item in items if item.get("id") in existing}
     rails_manager.exclude(pk__in=keep).delete()
     updates = []
     for item in items:
         rail = existing.get(item.get("id"))
-        values = {f: item[f] for f in RAIL_FIELDS}
+        values = {f: item[f] for f in fields}
         if rail is not None and any(getattr(rail, f) != v for f, v in values.items()):
             updates.append((rail, values))
     # A relabelled rail steps aside first, so two rails can swap labels.
@@ -146,7 +147,7 @@ def save_rails(rails_manager, items: list[dict]) -> None:
         rail.save()
     for item in items:
         if item.get("id") not in existing:
-            rails_manager.create(**{f: item[f] for f in RAIL_FIELDS})
+            rails_manager.create(**{f: item[f] for f in fields})
     # The parent may hold its rails prefetched; they are stale now.
     cache = getattr(rails_manager.instance, "_prefetched_objects_cache", None)
     if cache:
@@ -167,6 +168,9 @@ def diff_cabinet_from_type(cabinet) -> dict:
       another profile; *blocked* = such an update its devices would not
       survive, with the reason; *extra* = the cabinet's rails no template
       names. A sync never removes an extra and skips a blocked update.
+
+    * ``ducts`` and ``holes`` - the same for its wiring ducts and cable
+      holes (``api.cabinet_ducts``, ``api.cabinet_holes``).
 
     Empty when the cabinet has no type."""
     from .models import CABINET_SIZE_FIELDS
@@ -205,15 +209,44 @@ def diff_cabinet_from_type(cabinet) -> dict:
         out["sizes"] = sizes
     if add or update or blocked or extra:
         out["rails"] = {"add": add, "update": update, "blocked": blocked, "extra": extra}
+    from . import cabinet_ducts, cabinet_holes
+
+    held = {b["label"] for b in blocked}
+    rails = [{"id": r.id, **as_dict(r)} for r in have.values()]
+    ducts = cabinet_ducts.diff_from_type(cabinet, _synced(rails, want.values(), held))
+    if ducts:
+        out["ducts"] = ducts
+    holes = cabinet_holes.diff_from_type(cabinet)
+    if holes:
+        out["holes"] = holes
     return out
 
 
-def sync_cabinet_from_type(cabinet, *, sizes: bool = True, rails: bool = True) -> None:
-    """Copy the type's sizes and add or move the rails its templates name.
-    Never removes a rail. Refused as a whole when the result would not fit;
-    the caller holds the transaction."""
+def _synced(current: list[dict], templates, blocked, as_dict=as_dict) -> list[dict]:
+    """``current`` after a sync: the rows the templates name moved to them,
+    the missing ones added, the ``blocked`` labels left as they are."""
+    result = [dict(r) for r in current]
+    by_label = {r["label"]: r for r in result}
+    for t in templates:
+        if t.label in blocked:
+            continue
+        if t.label in by_label:
+            by_label[t.label].update(as_dict(t))
+        else:
+            result.append(as_dict(t))
+    return result
+
+
+def sync_cabinet_from_type(
+    cabinet, *, sizes: bool = True, rails: bool = True, ducts: bool = True,
+    holes: bool = True,
+) -> None:
+    """Copy the type's sizes and add or move the rails, wiring ducts and
+    cable holes its templates name. Never removes one. Refused as a whole when the result
+    would not fit; the caller holds the transaction."""
     from audit.bulk import log_rail_change
 
+    from . import cabinet_ducts, cabinet_holes
     from .models import CABINET_SIZE_FIELDS
 
     ct = cabinet.cabinet_type
@@ -222,37 +255,46 @@ def sync_cabinet_from_type(cabinet, *, sizes: bool = True, rails: bool = True) -
             setattr(cabinet, f, getattr(ct, f))
     # Locked before the diff checks them against their devices (#310).
     lock_rails(cabinet)
+    diff = diff_cabinet_from_type(cabinet)
+
+    def held(part):
+        return {b["label"] for b in diff.get(part, {}).get("blocked", [])}
+
     current = [{"id": r.id, **as_dict(r)} for r in cabinet.rails.all()]
-    result = [dict(r) for r in current]
-    if rails:
-        blocked = {
-            b["label"] for b in diff_cabinet_from_type(cabinet).get("rails", {}).get("blocked", [])
-        }
-        by_label = {r["label"]: r for r in result}
-        for t in ct.rail_templates.all():
-            if t.label in blocked:
-                continue
-            values = as_dict(t)
-            if t.label in by_label:
-                by_label[t.label].update(values)
-            else:
-                result.append(values)
-    try:
-        check_fit(result, cabinet.inner_width_mm, cabinet.inner_height_mm)
-    except ValidationError as exc:
+    result = _synced(current, ct.rail_templates.all() if rails else (), held("rails"))
+    duct_rows = cabinet_ducts.rows(cabinet.ducts.all())
+    duct_result = _synced(duct_rows, ct.duct_templates.all() if ducts else (), held("ducts"),
+                          cabinet_ducts.as_dict)
+
+    def refuse(rows, errors, word):
         problems = [
-            f"{result[int(i)]['label']}: {message}"
-            for i, err in exc.detail["rails"].items()
+            f"{row['label']}: {message}"
+            for row, err in zip(rows, errors, strict=True)
             for messages in err.values() for message in messages
         ]
-        raise ValidationError({"detail": "The type's rails do not fit this cabinet - "
-                                         + "; ".join(problems)}) from None
+        if problems:
+            raise ValidationError({"detail": f"The type's {word} do not fit this cabinet - "
+                                             + "; ".join(problems)})
+
+    width, height = cabinet.inner_width_mm, cabinet.inner_height_mm
+    refuse(result, rail_errors(result, width, height), "rails")
+    refuse(duct_result, cabinet_ducts.duct_errors(
+        duct_result, width, height, cabinet.outer_depth_mm, rails=result,
+        bodies=cabinet_ducts.bodies(cabinet, result)), "ducts")
+    hole_result = _synced(cabinet_holes.rows(cabinet.holes.all()),
+                          ct.hole_templates.all() if holes else (), (), cabinet_holes.as_dict)
+    refuse(hole_result, cabinet_holes.hole_errors(
+        hole_result, {f: getattr(cabinet, f) for f in CABINET_SIZE_FIELDS}), "holes")
     if sizes:
         cabinet.save()
     if rails:
         old = summaries(current)
         save_rails(cabinet.rails, result)
         log_rail_change(cabinet, old, summaries(cabinet.rails.all()))
+    if ducts:
+        cabinet_ducts.save(cabinet, "ducts", duct_result)
+    if holes:
+        cabinet_holes.save(cabinet, "holes", hole_result)
 
 
 # ── devices on rails ─────────────────────────────────────────────────────────
@@ -319,29 +361,28 @@ def _lock(rail) -> None:
         return
     fresh = (
         type(rail).objects.select_for_update().filter(pk=rail.pk)
-        .values("length_mm", "profile").first()
+        .values("x_mm", "y_mm", "length_mm", "profile").first()
     )
     if fresh is None:
         raise ValidationError({"din_rail_id": "That rail is gone."})
-    rail.length_mm, rail.profile = fresh["length_mm"], fresh["profile"]
+    for field, value in fresh.items():
+        setattr(rail, field, value)
 
 
-def _share_type(device_type):
-    """``(width_mm, din_profiles)`` of ``device_type`` as committed, under a
+def _share_type(device_type) -> dict:
+    """The body and ``din_profiles`` of ``device_type`` as committed, under a
     share lock: placements of one type run side by side, while a change to
-    its width waits for them (and they for it)."""
+    its size waits for them (and they for it)."""
     from django.db import connection
 
+    fields = ("width_mm", "height_mm", "din_rail_mm", "din_profiles")
     if not connection.in_atomic_block:
-        return device_type.width_mm, device_type.din_profiles
+        return {f: getattr(device_type, f) for f in fields}
     table = connection.ops.quote_name(type(device_type)._meta.db_table)
     with connection.cursor() as cur:
         cur.execute(f"SELECT 1 FROM {table} WHERE id = %s FOR SHARE", [device_type.pk])
-    fresh = (
-        type(device_type).objects.filter(pk=device_type.pk)
-        .values("width_mm", "din_profiles").first()
-    ) or {"width_mm": None, "din_profiles": []}
-    return fresh["width_mm"], fresh["din_profiles"]
+    return type(device_type).objects.filter(pk=device_type.pk).values(*fields).first() or {
+        "width_mm": None, "height_mm": None, "din_rail_mm": None, "din_profiles": []}
 
 
 def place(rail, device_type, offset, *, exclude=None) -> Decimal:
@@ -350,7 +391,10 @@ def place(rail, device_type, offset, *, exclude=None) -> Decimal:
     end of the first gap it fits in."""
     if device_type is None:
         raise ValidationError({"din_rail_id": "Give the device a type that mounts on DIN rails."})
-    width, profiles = _share_type(device_type)
+    from . import cabinet_ducts
+
+    size = _share_type(device_type)
+    width, profiles = size["width_mm"], size["din_profiles"]
     if not profiles or width is None:
         raise ValidationError({"din_rail_id": "Give the device a type that mounts on DIN rails."})
     _lock(rail)
@@ -358,8 +402,10 @@ def place(rail, device_type, offset, *, exclude=None) -> Decimal:
         raise ValidationError({"din_rail_id": f"{device_type.name} does not mount on a "
                                               f"{PROFILE_LABELS[rail.profile]} rail."})
     taken = spans(rail, exclude=exclude)
+    ducts = cabinet_ducts.beside(rail, size)
     if offset is None:
-        for start, end in free_gaps(rail.length_mm, [(s, e) for _, s, e in taken]):
+        used = [(s, e) for _, s, e in taken] + [(s, e) for _, s, e in ducts]
+        for start, end in free_gaps(rail.length_mm, used):
             if end - start >= width:
                 return start
         raise ValidationError({"din_rail_id": f"No gap on {rail.label} is {mm(width)} mm wide."})
@@ -368,6 +414,10 @@ def place(rail, device_type, offset, *, exclude=None) -> Decimal:
     for d, start, end in taken:
         if _overlaps((offset, offset + width), (start, end)):
             raise ValidationError({"din_offset_mm": f"Overlaps {d.name} at {mm(start)}-{mm(end)} mm."})
+    for duct, start, end in ducts:
+        if _overlaps((offset, offset + width), (start, end)):
+            raise ValidationError({"din_offset_mm": f"Overlaps duct {duct.label} at "
+                                                    f"{mm(start)}-{mm(end)} mm."})
     return offset
 
 
@@ -471,6 +521,7 @@ def arrange(cabinet, placements) -> list:
     nothing; the caller holds the transaction. Returns the moved devices."""
     import uuid
 
+    from . import cabinet_ducts
     from .models import Device
 
     def ident(value):
@@ -530,6 +581,7 @@ def arrange(cabinet, placements) -> list:
     }
     for device_id, rail, offset in wanted:
         final[device_id] = (devices[device_id], rail.pk if rail else None, offset)
+    ducts = [cabinet_ducts.as_dict(x) for x in cabinet.ducts.all()]
     for rail in rails.values():
         on = sorted(
             ((d, offset) for d, rail_id, offset in final.values() if rail_id == rail.pk),
@@ -561,6 +613,10 @@ def arrange(cabinet, placements) -> list:
                         f"Overlaps {other.name} at {mm(start)}-{mm(stop)} mm.")
             if prev is None or end > prev[2]:
                 prev = (d, offset, end)
+            if i is not None and "din_offset_mm" not in errors[i]:
+                over = cabinet_ducts.over(ducts, rail, offset, cabinet_ducts.size_of(dt))
+                if over:
+                    errors[i]["din_offset_mm"] = [f"Overlaps duct {over}."]
     if any(errors):
         raise ValidationError({"placements": errors})
 

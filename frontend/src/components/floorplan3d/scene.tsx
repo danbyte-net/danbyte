@@ -68,6 +68,7 @@ import {
   CablesLayer,
   CableTrace3D,
   roomWayExits,
+  useCabinetEntries,
   useCablePaths,
 } from "./cable-trace-3d"
 import {
@@ -686,6 +687,7 @@ export default function FloorScene3D({
     () => (scene.data ? roomWayExits(scene.data) : null),
     [scene.data]
   )
+  const cabinetEntries = useCabinetEntries(planId, scene.data, cableScale)
   const wayCableIds = useMemo(
     () =>
       new Set(
@@ -1721,6 +1723,7 @@ export default function FloorScene3D({
               onHoverPort={hoverCabinetPort}
               leds={roomLeds}
               budget={modelBudget}
+              entries={cabinetEntries?.get(t.id)}
               onDeviceMenu={onDeviceMenu}
               onPortMenu={
                 canSetStatus
@@ -1896,6 +1899,7 @@ export default function FloorScene3D({
               selectedId={cableSel}
               skip={stackCables}
               exits={wayExits}
+              entries={cabinetEntries}
               inRacks={waysMode !== "hide"}
               dimOthers={wayPicked}
               onSelect={(id, at) => {
@@ -1919,6 +1923,7 @@ export default function FloorScene3D({
               scene={data}
               scale={cableScale}
               exits={waysMode === "hide" ? null : wayExits}
+              entries={cabinetEntries}
             />
           )}
           <WayTraceParts plan={data.plan} tiles={data.tiles} />

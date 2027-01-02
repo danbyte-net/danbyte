@@ -10,9 +10,9 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { CabinetSizes, DinRail } from "@/lib/api"
-import { DinRailEditor } from "./din-rail-editor"
-import type { DinRailEditorProps } from "./din-rail-editor"
+import type { CabinetDuct, CabinetSizes, Device, DinRail } from "@/lib/api"
+import { PlateEditor } from "./plate-editor"
+import type { PlateEditorProps } from "./plate-editor"
 
 // The rail builder writes a cabinet's rails as one set: kept rails by id, new
 // ones without, the rest removed. It answers in the server's words before a
@@ -23,6 +23,11 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 // The profile picker's primitive probes these; jsdom has neither.
 Element.prototype.scrollIntoView = () => {}
 Element.prototype.hasPointerCapture = () => false
+class NoResize {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
 
 const SIZES: CabinetSizes = {
   inner_width_mm: 525,
@@ -60,6 +65,7 @@ let answer: () => Response = () => json(200, { id: "c1" })
 beforeEach(() => {
   calls = []
   answer = () => json(200, { id: "c1" })
+  vi.stubGlobal("ResizeObserver", NoResize)
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init: RequestInit) => {
@@ -73,21 +79,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderEditor(props: Partial<DinRailEditorProps> = {}) {
+function renderEditor(props: Partial<PlateEditorProps> = {}) {
   const onOpenChange = vi.fn()
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   render(
     <QueryClientProvider client={qc}>
-      <DinRailEditor
+      <PlateEditor
         open
         onOpenChange={onOpenChange}
         endpoint="/api/cabinets/c1/"
-        railKey="rails"
-        title="Rails · K1"
+        title="Plate · K1"
         sizes={SIZES}
         rails={[R1]}
+        ducts={[]}
+        holes={[]}
         {...props}
       />
     </QueryClientProvider>
@@ -116,7 +123,7 @@ const sent = () => {
   return JSON.parse(String(calls[0].init.body)) as Record<string, unknown>
 }
 
-describe("DinRailEditor", () => {
+describe("PlateEditor", () => {
   it("adds a rail across the plate, 125 mm below the lowest", () => {
     renderEditor()
     fireEvent.click(screen.getByRole("button", { name: "Add rail" }))
@@ -181,7 +188,7 @@ describe("DinRailEditor", () => {
   it("writes a type's templates under its own key", async () => {
     const { onOpenChange } = renderEditor({
       endpoint: "/api/cabinet-types/t1/",
-      railKey: "rail_templates",
+      template: true,
       rails: [],
     })
     expect(screen.getByText("No rails yet.")).toBeTruthy()
@@ -231,7 +238,7 @@ describe("DinRailEditor", () => {
     renderEditor({ rails: [R1, R2] })
     fireEvent.click(screen.getByRole("button", { name: "Remove rail 1" }))
     save()
-    const set = await screen.findByTestId("rail-set-errors")
+    const set = await screen.findByTestId("plate-errors")
     expect(set.textContent).toContain(
       "R1 carries 2 devices (plc-01, io-02) - move them first."
     )
@@ -272,5 +279,105 @@ describe("DinRailEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(second.onOpenChange).toHaveBeenCalledWith(false)
     expect(calls).toHaveLength(0)
+  })
+
+  const D1: CabinetDuct = {
+    id: "d1",
+    label: "D1",
+    orientation: "horizontal",
+    x_mm: 0,
+    y_mm: 0,
+    length_mm: 525,
+    width_mm: 40,
+    depth_mm: 60,
+    slotted: true,
+    lid: true,
+  }
+  const tab = (name: string) =>
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(`^${name}`) })
+    )
+  const box = (name: string) =>
+    screen.getByRole<HTMLInputElement>("spinbutton", { name })
+
+  it("adds a duct in the first free strip and sends only the ducts", async () => {
+    const { onOpenChange } = renderEditor({ rails: [R1, R2] })
+    tab("Ducts")
+    expect(screen.getByText("No ducts yet.")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Add duct" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add duct" }))
+    // Over R1, then in the middle between R1 and R2.
+    expect(box("Duct 1 top").value).toBe("0")
+    expect(box("Duct 2 top").value).toBe("123")
+    fireEvent.click(screen.getByRole("checkbox", { name: "Duct 2 lid" }))
+    save()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    const body = sent() as { ducts: Record<string, unknown>[] }
+    expect(Object.keys(body)).toEqual(["ducts"])
+    expect(body.ducts.map((d) => [d.label, d.y_mm, d.lid])).toEqual([
+      ["D1", 0, true],
+      ["D2", 123, false],
+    ])
+  })
+
+  it("names a duct a rail was moved under, from the rails' list", () => {
+    renderEditor({ ducts: [D1] })
+    type(num(1, "centreline"), "50")
+    expect(screen.getByTestId("plate-errors").textContent).toBe(
+      "Duct D1: Lies over rail R1."
+    )
+    expect(saveButton().disabled).toBe(true)
+  })
+
+  it("keeps a duct off the devices", () => {
+    const device = {
+      id: "x",
+      name: "plc-1",
+      din_rail: { id: "r1" },
+      din_offset_mm: 0,
+      device_type: { width_mm: 90, height_mm: 100, din_rail_mm: null },
+    } as unknown as Device
+    renderEditor({ ducts: [D1], devices: [device] })
+    expect(screen.getByTestId("plate-errors").textContent).toBe(
+      "Duct D1: Lies over plc-1."
+    )
+  })
+
+  it("adds a hole in the top, and keeps it in its side", async () => {
+    const { onOpenChange } = renderEditor()
+    tab("Holes")
+    fireEvent.click(screen.getByRole("button", { name: "Add hole" }))
+    expect(box("Hole 1 along").value).toBe("300")
+    expect(box("Hole 1 height").disabled).toBe(true)
+    type(box("Hole 1 along"), "595")
+    expect(
+      screen.getByText("Runs past the edge of the side (600 mm).")
+    ).toBeTruthy()
+    type(box("Hole 1 along"), "100")
+    save()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(sent()).toEqual({
+      holes: [
+        {
+          label: "H1",
+          side: "top",
+          shape: "round",
+          along_mm: 100,
+          across_mm: 105,
+          width_mm: 25,
+          height_mm: null,
+        },
+      ],
+    })
+  })
+
+  it("drags nothing off the plate with the keys", () => {
+    renderEditor({ ducts: [D1] })
+    const d1 = screen.getByRole("button", { name: "Duct D1" })
+    fireEvent.focus(d1)
+    fireEvent.keyDown(d1, { key: "ArrowUp" })
+    expect(box("Duct 1 top").value).toBe("0")
+    fireEvent.keyDown(d1, { key: "ArrowDown" })
+    expect(box("Duct 1 top").value).toBe("1")
   })
 })

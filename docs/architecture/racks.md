@@ -192,11 +192,17 @@ With **Cable shape → Natural**, the stored ways through horizontal managers ar
 
 - A rail is placed by its left end and its middle line, in tenths of a millimetre from the top left corner of the plate. Its profile gives the height it takes. The heights of the Siemens rails are from their data sheets.
 - Rails are written as one set with their cabinet and are one entry in its change log. Two rails can then change places in one save.
+- Wiring ducts are written the same way (`cabinet_ducts.py`), from their top left corner. What a device on a rail covers is worked out from its type, so a duct, a rail, a placement and a new size of a type are all checked against the others.
+- Cable holes are written the same way (`cabinet_holes.py`), and placed by their middle on the outside of the cabinet.
 - An arrangement is also checked as a whole, so that devices can change places. At most 500 at a time.
 - Placing a device, making a rail shorter and changing the size of a type lock the rail. The second of two at the same time is checked against the first.
 - A sync never deletes a rail, and leaves one alone that its devices would no longer fit on.
 - In 3D a rail is 7.5 mm deep for TS 35, 5.5 for TS 15, 15 for G 32 and 16 for the S7 rails. A device without a depth is drawn 90 mm deep. Models that Danbyte makes aren't drawn in a cabinet.
 - On a floor plan, a cabinet without an outer size is the plate plus 50 mm, and 200 mm deep.
+- The cables in an open cabinet are worked out in the browser (`cabinet-lay.ts`), each time it opens, and not stored. The ways are the ducts, the free strips between the rails and the two sides of the plate. A cable takes the shortest of them, goes into a slotted duct through a slot (12.5 mm apart), and has its own lane beside the others, as in a tray (`tray-lay.ts`).
+- A port without a marker on the photo or the 3D model is drawn near the lower edge of its device.
+- In a room the closed cabinet draws no cables. The room's run and the one inside meet in the same cable hole (`roomCabinetEntries`): the one nearest to the tray that the cable uses, or to its other end.
+- Far off, the walls of a slotted duct are drawn whole.
 
 ## Tests
 

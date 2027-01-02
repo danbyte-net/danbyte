@@ -29,6 +29,8 @@ const cabinet = (patch: Partial<Cabinet> = {}): Cabinet => ({
   cabinet_type: null,
   status: null,
   rails: [],
+  ducts: [],
+  holes: [],
   description: "",
   document_count: 0,
   device_count: 0,

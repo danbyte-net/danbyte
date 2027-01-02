@@ -1,6 +1,7 @@
-import type { DinRail } from "@/lib/api"
+import type { CabinetDuct, DinRail } from "@/lib/api"
 import { freeGaps, railSpans } from "@/lib/din-geometry"
 import type { RailDevice, RailSpan } from "@/lib/din-geometry"
+import { SLOT_PITCH_MM, ductRect } from "@/lib/plate-parts"
 
 // How a cabinet's plate is drawn (#277): the frame around it, each device's
 // name on its body, and each rail's label beside its devices. The plate on
@@ -98,4 +99,67 @@ export function railTagAt(
   return gap
     ? { offset: gap[0], width, covered: false }
     : { offset: 0, width, covered: true }
+}
+
+/** How deep a hole in a side is drawn into the edge of the box, px. */
+export const HOLE_NOTCH_PX = 7
+
+/** A duct's label, px. */
+export const DUCT_LABEL_PX = 10
+
+/** The lines in a duct, as an SVG path in plate mm: a tick at each slot down
+ * both walls - a line along each solid one - and, with no lid, the edges of
+ * the open channel. */
+export function ductWalls(
+  d: Pick<
+    CabinetDuct,
+    | "orientation"
+    | "x_mm"
+    | "y_mm"
+    | "length_mm"
+    | "width_mm"
+    | "slotted"
+    | "lid"
+  >
+): string {
+  const r = ductRect(d)
+  const n = (v: number) => String(Math.round(v * 10) / 10)
+  const flat = d.orientation === "horizontal"
+  const wall = Math.min(6, d.width_mm / 4)
+  /** From `a` to `b` along the duct and across it. */
+  const line = (a: [number, number], b: [number, number]) =>
+    flat
+      ? `M${n(r.x + a[0])} ${n(r.y + a[1])}L${n(r.x + b[0])} ${n(r.y + b[1])}`
+      : `M${n(r.x + a[1])} ${n(r.y + a[0])}L${n(r.x + b[1])} ${n(r.y + b[0])}`
+  const out: string[] = []
+  if (d.slotted) {
+    for (let at = SLOT_PITCH_MM; at < d.length_mm; at += SLOT_PITCH_MM)
+      out.push(
+        line([at, 0], [at, wall]),
+        line([at, d.width_mm - wall], [at, d.width_mm])
+      )
+  }
+  if (!d.slotted || !d.lid)
+    out.push(
+      line([0, wall], [d.length_mm, wall]),
+      line([0, d.width_mm - wall], [d.length_mm, d.width_mm - wall])
+    )
+  return out.join("")
+}
+
+/** Where a duct's label starts, in its middle line; null where the duct is
+ * too narrow or too short for it. */
+export function ductTextAt(
+  d: Pick<
+    CabinetDuct,
+    "label" | "orientation" | "x_mm" | "y_mm" | "length_mm" | "width_mm"
+  >,
+  px: (n: number) => number
+): { x: number; y: number } | null {
+  const long = px(d.label.length * DUCT_LABEL_PX * CHAR_EM + 12)
+  if (d.width_mm < px(DUCT_LABEL_PX) || d.length_mm < long) return null
+  const across = d.width_mm / 2
+  return d.orientation === "horizontal"
+    ? { x: d.x_mm + px(6), y: d.y_mm + across }
+    : { x: d.x_mm + across, y: d.y_mm + px(6) }
 }

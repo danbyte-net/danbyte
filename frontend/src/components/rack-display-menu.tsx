@@ -67,17 +67,51 @@ export function StackCablesRow({ disabled }: { disabled?: string | false }) {
   )
 }
 
-/** The lids of the cable managers, in a view that shows its cables as
+/** The lids of the cable managers and wiring ducts, in a view that shows its cables as
  * `cables`. */
 export function LidsRow({ cables }: { cables: CableWaysMode }) {
   return (
     <DisplaySwitch
       label="Lids"
-      info="The lids of the cable managers."
+      info="The lids of the cable managers and wiring ducts."
       shortcut="L"
       checked={useLidsShown(cables)}
       onChange={setLidsShown}
     />
+  )
+}
+
+/** The Display menu of a cabinet's 3D view. */
+export function CabinetDisplayMenu({
+  cables,
+  onCables,
+}: {
+  /** Whether the view draws any cables. */
+  cables: boolean
+  onCables: (on: boolean) => void
+}) {
+  const { faceplatePortLabels } = useMe()
+  const portLabels = usePortLabelsShown()
+  const ways = useCableWaysMode()
+  return (
+    <DisplayPopover>
+      <PluggablesRow />
+      {faceplatePortLabels && (
+        <DisplaySwitch
+          label="Port labels"
+          checked={portLabels}
+          onChange={setPortLabelsShown}
+        />
+      )}
+      <DisplayDivider />
+      <DisplaySwitch
+        label="Cables"
+        shortcut="K"
+        checked={cables}
+        onChange={onCables}
+      />
+      <LidsRow cables={cables ? ways : "hide"} />
+    </DisplayPopover>
   )
 }
 

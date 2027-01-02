@@ -4326,25 +4326,101 @@ export interface DinRail {
  * left out are removed. */
 export type DinRailWrite = Omit<DinRail, "id"> & { id?: string }
 
+/** A wiring duct on a cabinet's plate (`ducts`), or one a cabinet type gives
+ * each new cabinet (`duct_templates`). Placed by its top-left corner, from
+ * the plate's; its length runs along `orientation`, its width across it. */
+export interface CabinetDuct {
+  id: string
+  label: string
+  orientation: "horizontal" | "vertical"
+  x_mm: number
+  y_mm: number
+  length_mm: number
+  width_mm: number
+  /** How far it stands out from the plate. */
+  depth_mm: number
+  /** Slots in the side walls; off for solid walls. */
+  slotted: boolean
+  lid: boolean
+}
+
+export type CabinetHoleSide = "top" | "bottom" | "left" | "right" | "rear"
+
+/** A cable hole in a side of a cabinet (`holes`), or one its type gives each
+ * new cabinet (`hole_templates`). Placed by its middle on the outside of the
+ * box: along the side from the left (from the top on the left and right), and
+ * across it from the back (from the top at the rear). */
+export interface CabinetHole {
+  id: string
+  label: string
+  side: CabinetHoleSide
+  shape: "round" | "rectangular"
+  along_mm: number
+  across_mm: number
+  /** Along the side; a round hole's diameter. */
+  width_mm: number
+  /** Across the side; null on a round hole. */
+  height_mm: number | null
+}
+
+/** An end of a cable in a cabinet: `inside` on a device in it. One on a
+ * device the reader may not view is only `hidden`. */
+export interface CabinetCableEnd {
+  end: "A" | "B"
+  inside: boolean
+  device: string | null
+  device_name: string
+  port: string
+  hidden?: true
+}
+
+/** `GET /api/cabinets/{id}/cables/` - the cables at a cabinet's devices. */
+export interface CabinetCablesPayload {
+  cables: {
+    id: string
+    label: string
+    type: string
+    color: string
+    outer_diameter_mm: number | null
+    min_bend_mm: number | null
+    ends: CabinetCableEnd[]
+  }[]
+  hidden_count: number
+  /** Where the ports are on the 3D models, by device. */
+  model_ports: Record<string, ModelPortsDoc>
+}
+
+/** A row in a write: one with an id of the parent's changes it, one without
+ * is new. */
+type PartWrite<T extends { id: string }> = Omit<T, "id"> & { id?: string }
+export type CabinetDuctWrite = PartWrite<CabinetDuct>
+export type CabinetHoleWrite = PartWrite<CabinetHole>
+
 /** The field a parent keeps its rails in. */
 export type DinRailKey = "rails" | "rail_templates"
 
-/** Replace a cabinet's rails (`rails`), or a cabinet type's templates
- * (`rail_templates`), as one set. Errors come back per rail, in the order
- * sent: `{rails: [{}, {y_mm: ["Overlaps rail C."]}]}`. */
-export function saveDinRails<T>(
-  endpoint: string,
-  key: DinRailKey,
-  rails: DinRailWrite[]
-): Promise<T> {
-  return api<T>(endpoint, {
-    method: "PATCH",
-    body: JSON.stringify({ [key]: rails }),
-  })
+/** What is fixed in a cabinet, under the names a cabinet and a cabinet type
+ * keep it: each one sent replaces that whole set. */
+export interface PlateWrite {
+  rails?: DinRailWrite[]
+  ducts?: CabinetDuctWrite[]
+  holes?: CabinetHoleWrite[]
+  rail_templates?: DinRailWrite[]
+  duct_templates?: CabinetDuctWrite[]
+  hole_templates?: CabinetHoleWrite[]
+}
+
+/** Write the rails, wiring ducts and cable holes of a cabinet or a cabinet
+ * type. Errors come back per row, by its position in the set:
+ * `{rails: {"1": {y_mm: ["Overlaps rail C."]}}}`. */
+export function savePlate<T>(endpoint: string, body: PlateWrite): Promise<T> {
+  return api<T>(endpoint, { method: "PATCH", body: JSON.stringify(body) })
 }
 
 export interface CabinetType extends CabinetTypeOption {
   rail_templates: DinRail[]
+  duct_templates: CabinetDuct[]
+  hole_templates: CabinetHole[]
   description: string
   cabinet_count: number
   tags: Tag[]
@@ -4361,6 +4437,8 @@ export interface CabinetTypeWritePayload {
   outer_height_mm?: number | null
   outer_depth_mm?: number | null
   rail_templates?: DinRailWrite[]
+  duct_templates?: CabinetDuctWrite[]
+  hole_templates?: CabinetHoleWrite[]
   description?: string
   tag_ids?: number[]
 }
@@ -4386,6 +4464,8 @@ export interface Cabinet extends CabinetSizes {
   status: StatusMini | null
   /** Sorted by centreline, then left end, then label. */
   rails: DinRail[]
+  ducts: CabinetDuct[]
+  holes: CabinetHole[]
   description: string
   document_count: number
   /** Devices in the cabinet, on its rails or off them. */
@@ -4396,37 +4476,34 @@ export interface Cabinet extends CabinetSizes {
   updated_at: string
 }
 
-/** A rail field the sync compares, with the cabinet's and the type's value. */
-export type CabinetSyncRailField = "profile" | "x_mm" | "y_mm" | "length_mm"
-
-/** What a rail would change, field by field. */
-export type CabinetSyncRailChanges = Partial<
-  Record<
-    CabinetSyncRailField,
-    { cabinet: number | string; type: number | string }
-  >
+/** What a rail, duct or hole would change, field by field. */
+export type CabinetSyncChanges = Record<
+  string,
+  {
+    cabinet: number | string | boolean | null
+    type: number | string | boolean | null
+  }
 >
 
-/** How a cabinet differs from its type. Rails are matched by label: `add` are
- * template rails the cabinet lacks, `update` rails with a template's label
- * that sit elsewhere or have another profile, `blocked` such updates the
- * devices on the rail would not survive (a sync skips them, with the
- * reason), and `extra` the cabinet's own rails, which a sync leaves alone.
- * Empty when the cabinet matches. */
+/** How one set differs from the type's, by label: `add` are the type's the
+ * cabinet lacks, `update` those with the same label that differ, `blocked`
+ * what the devices in the cabinet would not survive (a sync skips them, with
+ * the reason), and `extra` the cabinet's own, which a sync leaves alone. */
+export interface CabinetSyncPart {
+  add: string[]
+  update: { label: string; changes: CabinetSyncChanges }[]
+  blocked: { label: string; changes: CabinetSyncChanges; reason: string }[]
+  extra: string[]
+}
+
+/** How a cabinet differs from its type. Empty when it matches. */
 export interface CabinetSyncDiff {
   sizes?: Partial<
     Record<keyof CabinetSizes, { cabinet: number | null; type: number | null }>
   >
-  rails?: {
-    add: string[]
-    update: { label: string; changes: CabinetSyncRailChanges }[]
-    blocked: {
-      label: string
-      changes: CabinetSyncRailChanges
-      reason: string
-    }[]
-    extra: string[]
-  }
+  rails?: CabinetSyncPart
+  ducts?: CabinetSyncPart
+  holes?: CabinetSyncPart
 }
 
 export interface CabinetSyncResponse {
@@ -4436,12 +4513,18 @@ export interface CabinetSyncResponse {
 }
 
 /** Compare a cabinet with its type, or with `apply` copy the type's sizes and
- * add or move the rails its templates name. `sizes` and `rails` (both on by
- * default) narrow what applies. A result that would not fit the plate is
+ * add or move the rails, ducts and holes its templates name. The four parts
+ * (all on by default) narrow what applies. A result that would not fit the plate is
  * refused as a whole with a 400 `detail`. */
 export function syncCabinetFromType(
   id: string,
-  body: { apply?: boolean; sizes?: boolean; rails?: boolean } = {}
+  body: {
+    apply?: boolean
+    sizes?: boolean
+    rails?: boolean
+    ducts?: boolean
+    holes?: boolean
+  } = {}
 ): Promise<CabinetSyncResponse> {
   return api<CabinetSyncResponse>(`/api/cabinets/${id}/sync-from-type/`, {
     method: "POST",
@@ -4466,6 +4549,9 @@ export interface CabinetWritePayload {
   outer_depth_mm?: number | null
   /** Left out on a create with a type, the cabinet takes the type's rails. */
   rails?: DinRailWrite[]
+  /** And its wiring ducts and cable holes. */
+  ducts?: CabinetDuctWrite[]
+  holes?: CabinetHoleWrite[]
   description?: string
   tag_ids?: number[]
   custom_fields?: Record<string, unknown>

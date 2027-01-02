@@ -11,9 +11,11 @@ import type {
   DeviceType,
   DinRail,
   ImagePortMarker,
-  ImagePorts,
   PortLabelSource,
 } from "@/lib/api"
+import { useCableWaysMode } from "@/lib/cable-ways-pref"
+import { RackCablesOffContext, useCablesOff } from "@/lib/cables-off"
+import { useLidsShown } from "@/lib/lids-pref"
 import { effectivePortLabelSource } from "@/lib/port-label"
 import type { DeviceLeds } from "@/lib/led-state"
 import { useDrawnPluggables, usePortsOutlined } from "@/lib/ports-outlined"
@@ -35,6 +37,11 @@ import {
   railBoxM,
 } from "./cabinet-geometry"
 import type { CabinetBoxM, PlacedDevice, PlateFrameM } from "./cabinet-geometry"
+import { CabinetCables } from "./cabinet-cables-3d"
+import { CabinetDucts } from "./cabinet-ducts-3d"
+import type { CabinetEntry } from "./cabinet-lay"
+import { NO_MARKERS, frontMarkers } from "./cabinet-markers"
+import type { TypeFacts } from "./cabinet-markers"
 import {
   DEVICE_EDGE,
   DEVICE_FALLBACK,
@@ -73,7 +80,6 @@ const RAIL_COLOR = "#d4d7da"
 const DEVICE_HOVER = "#71717a"
 
 const NO_ASPECTS: ReadonlyMap<string, number> = new Map()
-const NO_MARKERS: ImagePortMarker[] = []
 const NO_DEVICES: Device[] = []
 const NO_MODELS: Readonly<Record<string, SceneModel>> = {}
 const AT_ORIGIN: readonly [number, number] = [0, 0]
@@ -122,25 +128,6 @@ export function cabinetModelSlots(
   return out
 }
 
-/** What the interior reads off a device type beyond the device rows: its
- * depth, and the ports marked on its photos. */
-export interface TypeFacts {
-  depth: number | null
-  ports: ImagePorts | null
-}
-
-/** The front markers a device's photo carries: its own layout where it has
- * one - which replaces the type's wholesale, as the server reads it -
- * else its type's. */
-export function frontMarkers(
-  device: Pick<Device, "image_ports">,
-  typePorts: ImagePorts | null | undefined
-): ImagePortMarker[] {
-  const layout =
-    device.image_ports != null ? device.image_ports : (typePorts ?? null)
-  return layout?.front ?? NO_MARKERS
-}
-
 /** The markers of `markers` that land on the device's face: the photo is
  * clipped to the body, as the 2D plate clips it, and a marker whose middle
  * falls outside it goes with the photo. */
@@ -164,8 +151,8 @@ export function markersOnBody(
 
 /**
  * A DIN-rail cabinet's insides, in its own frame (see `cabinet-geometry`):
- * the galvanised mounting plate, each rail as a bar of its profile, and
- * each device on its rail as a box of its type's true size - its front
+ * the galvanised mounting plate, each rail as a bar of its profile, the
+ * wiring ducts, the cables (cabinet-cables-3d), and each device on its rail as a box of its type's true size - its front
  * photo on its face at true scale where the photo is calibrated, stretched
  * over the face where it is not, the plain role colour where there is none.
  * The ports marked on a photo are drawn on it as the room draws a racked
@@ -193,10 +180,15 @@ export function CabinetInterior({
   box,
   owner,
   only,
+  entries,
+  xray = false,
   ...rest
 }: {
   cabinetId: string
   box: CabinetBoxM
+  /** Where the room's cables come in, by cable. */
+  entries?: ReadonlyMap<string, CabinetEntry>
+  xray?: boolean
   /** Draw only these devices - a PLC station's modules (#570). */
   only?: ReadonlySet<string>
   /** Its share of the room's model budget: its tile id (default: the
@@ -236,10 +228,14 @@ export function CabinetInterior({
     retry: false,
   })
 
+  const ways = useCableWaysMode()
+  const off = useCablesOff()
+  const lids = useLidsShown(off ? "hide" : ways)
+
   if (!frame || !c) return null
   const plate = plateBoxM(frame)
   return (
-    <group>
+    <RackCablesOffContext.Provider value={ways === "hide"}>
       <mesh position={plate.center} castShadow receiveShadow>
         <boxGeometry args={plate.size} />
         <meshStandardMaterial
@@ -258,7 +254,22 @@ export function CabinetInterior({
         models={models.data?.devices ?? NO_MODELS}
         stationOutlines
       />
-    </group>
+      <CabinetDucts frame={frame} ducts={c.ducts} lids={lids} />
+      {!only && (
+        <CabinetCables
+          cabinet={c}
+          box={box}
+          frame={frame}
+          devices={rows}
+          factsOf={factsOf}
+          models={models.data?.devices ?? NO_MODELS}
+          centre={rest.centre ?? AT_ORIGIN}
+          rotY={rest.rotY ?? 0}
+          entries={entries}
+          xray={xray}
+        />
+      )}
+    </RackCablesOffContext.Provider>
   )
 }
 

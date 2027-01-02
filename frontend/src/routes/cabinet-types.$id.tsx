@@ -117,13 +117,17 @@ function Body({ cabinetType: ct }: { cabinetType: CabinetType }) {
       <DetailTab value="overview">
         <div className="grid gap-6 lg:grid-cols-2">
           <KvCard title="Cabinet type" rows={rows} />
-          {/* The rails every new cabinet of the type starts with. */}
+          {/* The rails, ducts and holes every new cabinet of the type starts with. */}
           <CabinetPlateSection
             sizes={ct}
-            rails={ct.rail_templates}
+            parts={{
+              rails: ct.rail_templates,
+              ducts: ct.duct_templates,
+              holes: ct.hole_templates,
+            }}
             endpoint={`/api/cabinet-types/${ct.id}/`}
-            railKey="rail_templates"
-            editTitle={`Rail templates · ${ct.name}`}
+            template
+            editTitle={`Plate · ${ct.name}`}
             canEdit={canDo("cabinettype", "change")}
           />
         </div>

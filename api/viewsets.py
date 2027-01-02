@@ -9339,7 +9339,7 @@ class CabinetTypeViewSet(TenantScopedViewSet):
     """Enclosure models - the plate and box sizes a new cabinet copies."""
 
     queryset = CabinetType.objects.select_related("manufacturer").prefetch_related(
-        TAGS, "rail_templates"
+        TAGS, "rail_templates", "duct_templates", "hole_templates"
     ).order_by(NATURAL_NAME)
     serializer_class = CabinetTypeSerializer
     pagination_class = StandardPagination
@@ -9447,7 +9447,7 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
                 "site", "site__region", "location", "room", "role", "status",
                 "cabinet_type__manufacturer",
             )
-            .prefetch_related(TAGS, "rails")
+            .prefetch_related(TAGS, "rails", "ducts", "holes")
             .annotate(document_n=Coalesce(Subquery(documents), 0),
                       device_n=_visible_n(self, "devices"))
         )
@@ -9539,14 +9539,40 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         cabinet = self.get_object()
         return _models_answer(request, Device.objects.filter(cabinet=cabinet))
 
+    @extend_schema(
+        summary="The cables in a cabinet, as the 3D views draw them",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`cables`: every cable the caller may view with an end on a device in "
+                "the cabinet: `id`, `label`, `type`, `color`, `outer_diameter_mm`, "
+                "`min_bend_mm` and its `ends`. An end has `end` (A or B), `inside` "
+                "(on a device in this cabinet), `device`, `device_name` and `port`; "
+                "one on a device the caller may not view has `hidden` and no names, "
+                "one on a power feed or a circuit no device. "
+                "`hidden_count`: the cables left out. `model_ports`: where the ports "
+                "are on the 3D models, by device id."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="cables")
+    @revision_scope.scoped
+    def cables(self, request, pk=None):
+        """The cables at the devices in this cabinet, and where they end."""
+        from . import cabinet_cables
+
+        return Response(cabinet_cables.payload(
+            self.get_object(), request.user, _get_active_tenant(request)))
+
     @action(detail=True, methods=["post"], url_path="sync-from-type")
     def sync_from_type(self, request, pk=None):
         """Re-align this cabinet with its type - the twin of the rack action.
 
         ``apply`` false (default) answers the difference only; true copies the
-        type's sizes and adds or moves the rails its templates name (``sizes``
-        and ``rails``, both true by default, narrow it). Never removes a rail:
-        an extra one is somebody's real rail. Refused as a whole when the
+        type's sizes and adds or moves the rails, wiring ducts and cable holes its
+        templates name (``sizes``, ``rails``, ``ducts`` and ``holes``, all
+        true by default, narrow it). Never removes one: an extra rail is somebody's real rail. Refused as a whole when the
         result would not fit the plate."""
         from auth_api import rbac
 
@@ -9566,6 +9592,8 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
                 cabinet,
                 sizes=bool(request.data.get("sizes", True)),
                 rails=bool(request.data.get("rails", True)),
+                ducts=bool(request.data.get("ducts", True)),
+                holes=bool(request.data.get("holes", True)),
             )
         return Response({"applied": True, "diff": din.diff_cabinet_from_type(cabinet)})
 
@@ -16316,7 +16344,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         tiles_qs = list(visible(src.tiles.select_related(
             "tile_type", "role_type", "rack__role", "cabinet__role", "device__role",
             "cabinet__cabinet_type", "device__device_type", "mount_tray",
-        ), "floorplantile"))
+        ).prefetch_related("cabinet__holes"), "floorplantile"))
         if crop is not None:
             tiles_qs = [t for t, _e in snaps.in_crop("tiles", tiles_qs, crop)]
         links = TileLinks(user, tenant)

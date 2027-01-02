@@ -555,8 +555,8 @@ def rack_geo(r, img, feed_types, viewable_types=None, look_ctx=None, ways=None) 
 
 
 def cabinet_geo(c, device_count: int) -> dict:
-    """A cabinet as a closed box: the room shows the enclosure, not its
-    plate. A size neither it nor its type records is the plate plus 50 mm,
+    """A cabinet as a closed box with its cable holes: the room shows the
+    enclosure, not its plate. A size neither it nor its type records is the plate plus 50 mm,
     200 mm deep."""
     return {
         "id": str(c.id),
@@ -565,6 +565,21 @@ def cabinet_geo(c, device_count: int) -> dict:
         "outer_height_mm": outer_mm(c, "outer_height_mm") or c.inner_height_mm + 50,
         "outer_depth_mm": outer_mm(c, "outer_depth_mm") or 200,
         "device_count": device_count,
+        "holes": [hole_geo(h) for h in c.holes.all()],
+    }
+
+
+def hole_geo(h) -> dict:
+    """A cable hole of a cabinet: its middle on the outside of the box."""
+    return {
+        "id": str(h.pk),
+        "label": h.label,
+        "side": h.side,
+        "along_mm": _mm(h.along_mm),
+        "across_mm": _mm(h.across_mm),
+        "shape": h.shape,
+        "width_mm": _mm(h.width_mm),
+        "height_mm": _mm(h.height_mm),
     }
 
 

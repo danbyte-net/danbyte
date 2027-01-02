@@ -269,6 +269,8 @@ describe("CabinetForm sizes", () => {
       outer_height_mm: null,
       outer_depth_mm: null,
       rails: [],
+      ducts: [],
+      holes: [],
       description: "",
       document_count: 0,
       device_count: 0,
