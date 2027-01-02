@@ -8328,6 +8328,87 @@ class CabinetDuctTemplate(TimestampedModel, _WiringDuctFields):
         return self.cabinet_type.tenant_id
 
 
+#: The sides of a cabinet a cable hole can be in; the door has none.
+HOLE_SIDE_CHOICES = [
+    ("top", "Top"), ("bottom", "Bottom"), ("left", "Left"), ("right", "Right"),
+    ("rear", "Rear"),
+]
+HOLE_SHAPE_CHOICES = [("round", "Round"), ("rectangular", "Rectangular")]
+_HOLE_MM = [MinValueValidator(1), MaxValueValidator(5000)]
+
+
+class _CableHoleFields(models.Model):
+    """A hole for cables in a side of a cabinet, placed by its middle, in
+    tenths of a millimetre. Written as a set through the parent and checked
+    there (``api.cabinet_holes``)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    label = models.CharField(max_length=32)
+    side = models.CharField(max_length=8, choices=HOLE_SIDE_CHOICES, default="top")
+    shape = models.CharField(max_length=12, choices=HOLE_SHAPE_CHOICES, default="round")
+    along_mm = models.DecimalField(
+        "along the side (mm)", max_digits=6, decimal_places=1, validators=_RAIL_MM,
+        help_text="The middle of the hole: from the left at the top, bottom and rear, "
+                  "from the top on the left and right.",
+    )
+    across_mm = models.DecimalField(
+        "across the side (mm)", max_digits=6, decimal_places=1, validators=_RAIL_MM,
+        help_text="The middle of the hole: from the back of the cabinet, or from the top "
+                  "at the rear.",
+    )
+    width_mm = models.DecimalField(
+        "width (mm)", max_digits=6, decimal_places=1, default=25, validators=_HOLE_MM,
+        help_text="Along the side; the diameter of a round hole.",
+    )
+    height_mm = models.DecimalField(
+        "height (mm)", max_digits=6, decimal_places=1, null=True, blank=True,
+        validators=_HOLE_MM, help_text="Across the side; empty for a round hole.",
+    )
+
+    class Meta:
+        abstract = True
+
+    def __str__(self) -> str:
+        return self.label
+
+
+class CabinetHole(TimestampedModel, _CableHoleFields):
+    cabinet = models.ForeignKey(Cabinet, on_delete=models.CASCADE, related_name="holes")
+
+    class Meta:
+        ordering = ["side", "along_mm", "across_mm", "label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cabinet", "label"], name="uniq_cabinethole_cabinet_label"
+            )
+        ]
+
+    @property
+    def tenant_id(self):
+        """The cabinet's, for anything that stamps a row's tenant."""
+        return self.cabinet.tenant_id
+
+
+class CabinetHoleTemplate(TimestampedModel, _CableHoleFields):
+    """A cable hole every cabinet of the type starts with."""
+
+    cabinet_type = models.ForeignKey(
+        CabinetType, on_delete=models.CASCADE, related_name="hole_templates"
+    )
+
+    class Meta:
+        ordering = ["side", "along_mm", "across_mm", "label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cabinet_type", "label"], name="uniq_cabinetholetemplate_type_label"
+            )
+        ]
+
+    @property
+    def tenant_id(self):
+        return self.cabinet_type.tenant_id
+
+
 # ─── Device roles + platforms (shared by Device + VirtualMachine) ────────────
 
 #: The mountings a role or tile type may suggest for a new floor-plan tile
