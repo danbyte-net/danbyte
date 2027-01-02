@@ -103,6 +103,21 @@ export function platePointM(
   return [frame.left - mm(xMm), frame.top - mm(yMm)]
 }
 
+/** What covers a rectangle of the plate (mm), from `from` to `to` off its
+ * face. */
+export function plateBoxOnM(
+  frame: PlateFrameM,
+  rect: { x: number; y: number; w: number; h: number },
+  from: number,
+  to: number
+): Box3M {
+  const [x, y] = platePointM(frame, rect.x + rect.w / 2, rect.y + rect.h / 2)
+  return {
+    center: [x, y, frame.front - mm((from + to) / 2)],
+    size: [mm(rect.w), mm(rect.h), mm(to - from)],
+  }
+}
+
 /** A rail as a bar: as long as the rail, as high as its profile's band,
  * standing its profile's depth proud of the plate. */
 export function railBoxM(

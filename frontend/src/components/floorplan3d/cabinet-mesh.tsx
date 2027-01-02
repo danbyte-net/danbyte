@@ -27,7 +27,9 @@ import {
   shellWallsM,
 } from "./cabinet-geometry"
 import { SELECTION_COLOR } from "./selection-outline"
+import { CabinetHoles } from "./cabinet-ducts-3d"
 import { CabinetInterior } from "./cabinet-interior"
+import type { CabinetEntry } from "./cabinet-lay"
 import { isCameraMoving } from "./camera-motion"
 import type { MappedPortPick } from "./device-model-port-markers"
 import type { ModelBudget } from "./rack-models"
@@ -140,6 +142,7 @@ export function CabinetMesh({
   budget,
   only,
   doorless = false,
+  entries,
 }: {
   plan: ScenePayload["plan"]
   tile: SceneTile
@@ -213,6 +216,8 @@ export function CabinetMesh({
   leds?: Readonly<Record<string, DeviceLeds>>
   /** The room's model budget, shared with the racks. */
   budget?: ModelBudget | null
+  /** Where the room's cables come in, by cable. */
+  entries?: ReadonlyMap<string, CabinetEntry>
 }) {
   const cabinet = tile.cabinet!
   const box = useMemo(() => cabinetBoxM(cabinet), [cabinet])
@@ -475,6 +480,8 @@ export function CabinetMesh({
               onDeviceMenu={onDeviceMenu}
               onLegend={onLegend}
               only={only}
+              entries={entries}
+              xray={xray}
             />
           </group>
         </>
@@ -512,6 +519,7 @@ export function CabinetMesh({
       )}
       {!dimmed && (
         <>
+          <CabinetHoles holes={cabinet.holes ?? []} box={box} />
           <Line
             points={edges}
             segments

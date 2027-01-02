@@ -8,7 +8,8 @@ import {
   parsePortHoverKey,
   portHoverKey,
 } from "./cabinet-hud"
-import { frontMarkers, markersOnBody } from "./cabinet-interior"
+import { markersOnBody } from "./cabinet-interior"
+import { frontMarkers } from "./cabinet-markers"
 import { rackPortPosition } from "./hud-cards"
 import type { SceneDevice, SceneTile } from "./world"
 

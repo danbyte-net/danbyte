@@ -4363,6 +4363,33 @@ export interface CabinetHole {
   height_mm: number | null
 }
 
+/** An end of a cable in a cabinet: `inside` on a device in it. One on a
+ * device the reader may not view is only `hidden`. */
+export interface CabinetCableEnd {
+  end: "A" | "B"
+  inside: boolean
+  device: string | null
+  device_name: string
+  port: string
+  hidden?: true
+}
+
+/** `GET /api/cabinets/{id}/cables/` - the cables at a cabinet's devices. */
+export interface CabinetCablesPayload {
+  cables: {
+    id: string
+    label: string
+    type: string
+    color: string
+    outer_diameter_mm: number | null
+    min_bend_mm: number | null
+    ends: CabinetCableEnd[]
+  }[]
+  hidden_count: number
+  /** Where the ports are on the 3D models, by device. */
+  model_ports: Record<string, ModelPortsDoc>
+}
+
 /** A row in a write: one with an id of the parent's changes it, one without
  * is new. */
 type PartWrite<T extends { id: string }> = Omit<T, "id"> & { id?: string }

@@ -1,5 +1,6 @@
 import type { BuildingMaterialRef } from "@/lib/api"
 import type {
+  CabinetHole,
   CameraDoc,
   ImagePortMarker,
   ImagePorts,
@@ -139,8 +140,8 @@ export interface SceneRack {
 }
 
 /** A DIN-rail cabinet on a tile: the room draws its enclosure, closed, at
- * its outer size. The server fills an unrecorded size - the plate plus
- * 50 mm, 200 mm deep. */
+ * its outer size, with its cable holes. The server fills an unrecorded
+ * size - the plate plus 50 mm, 200 mm deep. */
 export interface SceneCabinet {
   id: string
   name: string
@@ -148,6 +149,8 @@ export interface SceneCabinet {
   outer_height_mm: number
   outer_depth_mm: number
   device_count: number
+  /** Optional so older cached payloads stay valid. */
+  holes?: CabinetHole[]
 }
 
 export interface SceneTile {

@@ -1,4 +1,4 @@
-import type { CabinetSizes } from "@/lib/api"
+import type { CabinetHole, CabinetSizes } from "@/lib/api"
 
 import type { SceneCabinet, ScenePayload, SceneRack, SceneTile } from "./world"
 
@@ -46,7 +46,12 @@ export function soloTile(
  * size filled the way the server fills it: the plate plus 50 mm, 200 mm
  * deep. */
 export function sceneCabinetOf(
-  cabinet: CabinetSizes & { id: string; name: string; device_count: number }
+  cabinet: CabinetSizes & {
+    id: string
+    name: string
+    device_count: number
+    holes?: CabinetHole[]
+  }
 ): SceneCabinet {
   return {
     id: cabinet.id,
@@ -55,6 +60,7 @@ export function sceneCabinetOf(
     outer_height_mm: cabinet.outer_height_mm || cabinet.inner_height_mm + 50,
     outer_depth_mm: cabinet.outer_depth_mm || 200,
     device_count: cabinet.device_count,
+    holes: cabinet.holes,
   }
 }
 
