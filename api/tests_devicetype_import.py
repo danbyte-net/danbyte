@@ -320,6 +320,45 @@ class ImportEndpointTests(APITestCase):
         offered = {v for v, _ in flatten_choices(FRONT_PORT_TYPE_CHOICES)}
         self.assertLessEqual({"lc-upc", "sn", "urm-p2"}, offered)
 
+    def test_library_power_types_and_descriptions_are_kept(self):
+        from .dcim_choices import (
+            POWER_OUTLET_TYPE_CHOICES,
+            POWER_PORT_TYPE_CHOICES,
+            flatten_choices,
+        )
+
+        doc = """
+manufacturer: Example Power
+model: French strip
+slug: example-french-strip
+u_height: 1
+console-ports:
+  - {name: Console, type: rj-45, description: Settings}
+power-ports:
+  - {name: Mains, type: ita-ef, description: From the wall}
+  - {name: Other, type: iec-60309-2p-e-6h}
+power-outlets:
+  - {name: Out 1, type: ita-e, power_port: Mains, description: Load}
+"""
+        r = self._import([doc]).json()["results"][0]
+        self.assertTrue(r["ok"], r)
+        dt = DeviceType.objects.get(tenant=self.tenant, name="French strip")
+        out = dt.power_outlet_templates.get()
+        self.assertEqual((out.type, out.description, out.power_port_template.name),
+                         ("ita-e", "Load", "Mains"))
+        inlet = dt.power_port_templates.get(name="Mains")
+        self.assertEqual((inlet.type, inlet.description), ("ita-ef", "From the wall"))
+        self.assertEqual(dt.console_port_templates.get().description, "Settings")
+        ports = [v for v, _ in flatten_choices(POWER_PORT_TYPE_CHOICES)]
+        outlets = [v for v, _ in flatten_choices(POWER_OUTLET_TYPE_CHOICES)]
+        for vals, want in (
+            (ports, {"ita-e", "ita-ef", "ita-k", "iec-60309-3p-n-e-6h", "cs8365c", "usb-c"}),
+            (outlets, {"ita-e", "ita-f", "ita-multistandard", "eaton-c39", "CS8364C"}),
+        ):
+            self.assertLessEqual(want, set(vals))
+            self.assertEqual(len(vals), len(set(vals)))
+            self.assertLessEqual(max(map(len, vals)), 32)
+
     def test_weight_and_elevation_images(self):
         from unittest.mock import patch
 

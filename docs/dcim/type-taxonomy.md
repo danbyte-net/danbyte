@@ -28,10 +28,16 @@ The type of a port, and the **Medium** of a cable, say what kind it is. The list
 | Group | Examples |
 |---|---|
 | IEC 60320 | `iec-60320-c14`, `iec-60320-c20` |
+| IEC 60309 (CEE) | `iec-60309-2p-e-6h`, `iec-60309-3p-n-e-6h` |
+| National plugs and sockets | French `ita-e`, German `ita-f`, British `ita-g`, Danish `ita-k` |
 | NEMA | `nema-5-15p`, `nema-l6-30p` |
-| DC | `dc-terminal`, `saf-d-grid` |
+| California style | `cs8365c` |
+| DC | `dc-terminal`, `saf-d-grid`, `molex-micro-fit-2x2` |
+| USB | `usb-c`, `usb-micro-b` |
 | Stack power | `cisco-stackpower` |
-| Other | `hardwired`, `other` |
+| Other | `hardwired`, `neutrik-powercon-true1`, `ubiquiti-smartpower`, `other` |
+
+Power ports and power outlets each have their own list. They hold every power type of the device type library, with the same values.
 
 ## Cables {#cable-type-groups}
 

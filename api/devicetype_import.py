@@ -534,6 +534,7 @@ def import_devicetype_yaml(
             model_cls(
                 device_type=dt, name=name_of(r),
                 type=str(r.get("type") or ""),
+                description=str(r.get("description") or "").strip()[:255],
             )
             for r in rows(key) if r.get("name")
         ]
@@ -560,6 +561,7 @@ def import_devicetype_yaml(
         PowerPortTemplate(
             device_type=dt, name=name_of(r),
             type=str(r.get("type") or ""),
+            description=str(r.get("description") or "").strip()[:255],
             maximum_draw=r.get("maximum_draw"),
             allocated_draw=r.get("allocated_draw"),
         )
@@ -574,6 +576,7 @@ def import_devicetype_yaml(
         PowerOutletTemplate(
             device_type=dt, name=name_of(r),
             type=str(r.get("type") or ""),
+            description=str(r.get("description") or "").strip()[:255],
             power_port_template=inlets.get(maybe_pos(str(r.get("power_port") or ""))),
             feed_leg=str(r.get("feed_leg") or ""),
         )
@@ -841,6 +844,7 @@ def add_device_power_ports(dt, data: dict) -> int:
         made.append(PowerPortTemplate(
             device_type=dt, name=name,
             type=str(r.get("type") or "")[:32],
+            description=str(r.get("description") or "").strip()[:255],
             maximum_draw=_watts(r.get("maximum_draw")),
             allocated_draw=_watts(r.get("allocated_draw")),
         ))
