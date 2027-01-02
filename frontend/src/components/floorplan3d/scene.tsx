@@ -127,7 +127,6 @@ import { planTexts } from "./plan-text"
 import type { PlanTextShow } from "./plan-text"
 import { createPlanTextBus } from "./plan-text-bus"
 import { PlanTextDriver, PlanTextLayer } from "./plan-text-layer"
-import { LevelPlanText } from "./level-plan-text"
 import { SummaryMembers3D, createSummaryStore } from "./summary-picker"
 import { TileGhostMesh } from "./tile-ghost-mesh"
 import { FloorDevicesLayer, isPlacedDevice } from "./floor-device-mesh"
@@ -1835,21 +1834,6 @@ export default function FloorScene3D({
             readable={readableNames}
             walls={sceneData?.walls}
           />
-          {building &&
-            levels.length > 1 &&
-            building.mode !== "only" &&
-            levels
-              .filter((lv) => lv.look === "solid")
-              .map((lv) => (
-                <LevelPlanText
-                  key={`text-${lv.floor.id}`}
-                  placement={lv}
-                  explode={explodeStore}
-                  bus={textBus}
-                  show={textShow}
-                  readable={readableNames}
-                />
-              ))}
           {readableNames && (
             <ReadableNames3D
               textBus={textBus}
