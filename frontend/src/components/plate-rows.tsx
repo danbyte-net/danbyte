@@ -51,9 +51,9 @@ interface RowsProps<D> {
 }
 
 const GRID = {
-  rail: "grid-cols-[minmax(5rem,1fr)_6.5rem_6rem_6.5rem_6rem_2rem]",
-  duct: "grid-cols-[minmax(4rem,1fr)_6.75rem_repeat(5,4.75rem)_2.75rem_2rem_2rem]",
-  hole: "grid-cols-[minmax(5rem,1fr)_6rem_7.25rem_6rem_6rem_5.5rem_5.5rem_2rem]",
+  rail: "min-w-[35rem] grid-cols-[minmax(5rem,1fr)_6.5rem_6rem_6.5rem_6rem_2rem]",
+  duct: "min-w-[45.75rem] grid-cols-[minmax(4rem,1fr)_6.75rem_repeat(5,4.75rem)_2.75rem_2rem_2rem]",
+  hole: "min-w-[46rem] grid-cols-[minmax(5rem,1fr)_6rem_7.25rem_5.5rem_6rem_5.25rem_5.25rem_2rem]",
 }
 
 function Rows<D extends { label: string }>({
@@ -74,7 +74,7 @@ function Rows<D extends { label: string }>({
 }) {
   const grid = cn("grid items-center gap-x-2", GRID[kind])
   return (
-    <div className="w-max min-w-full">
+    <div className="min-w-fit">
       <div
         className={cn(
           grid,

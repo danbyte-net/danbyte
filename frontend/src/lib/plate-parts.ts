@@ -171,33 +171,41 @@ export function newDuct(
     length_mm: orientation === "horizontal" ? w : h,
     width_mm: width,
   })
-  const taken = [
-    ...rails.map(railRect),
-    ...bodies.map((b) => b.rect),
-    ...ducts.filter((d) => d.orientation === "horizontal").map(ductRect),
-  ].sort((a, b) => a.y - b.y)
-  const strips: [number, number][] = []
-  let from = 0
-  for (const r of taken) {
-    if (r.y > from) strips.push([from, r.y])
-    from = Math.max(from, r.y + r.h)
+  /** The free strips across the plate, top to bottom. */
+  const between = (parts: PlateRect[]) => {
+    const strips: [number, number][] = []
+    let from = 0
+    for (const r of [...parts].sort((a, b) => a.y - b.y)) {
+      if (r.y > from) strips.push([from, r.y])
+      from = Math.max(from, r.y + r.h)
+    }
+    if (from < h) strips.push([from, h])
+    return strips
   }
-  if (from < h) strips.push([from, h])
+  const gear = [...rails.map(railRect), ...bodies.map((b) => b.rect)]
+  const across = ducts
+    .filter((d) => d.orientation === "horizontal")
+    .map(ductRect)
   const fits = (d: DuctGeometry) =>
     !hasErrors(ductErrors([...ducts, d], sizes, rails, bodies)[ducts.length])
-  for (const width of DUCT_WIDTHS) {
-    for (const [top, bottom] of strips) {
-      if (bottom - top < width) continue
-      const y =
-        top === 0
-          ? 0
-          : bottom === h
-            ? h - width
-            : Math.round((top + bottom - width) / 2)
-      const d = at("horizontal", 0, y, width)
-      if (fits(d)) return d
+  // A strip with no duct yet comes first, then what is left beside one.
+  const empty = between(gear).filter(
+    ([top, bottom]) => !across.some((r) => r.y < bottom && top < r.y + r.h)
+  )
+  for (const strips of [empty, between([...gear, ...across])])
+    for (const width of DUCT_WIDTHS) {
+      for (const [top, bottom] of strips) {
+        if (bottom - top < width) continue
+        const y =
+          top === 0
+            ? 0
+            : bottom === h
+              ? h - width
+              : Math.round((top + bottom - width) / 2)
+        const d = at("horizontal", 0, y, width)
+        if (fits(d)) return d
+      }
     }
-  }
   for (const width of DUCT_WIDTHS)
     for (const x of [0, w - width]) {
       const d = at("vertical", x, 0, width)
