@@ -14,7 +14,7 @@ Each position is where the faceplate sits in front of the ear plane, in mm,
 positive toward the rack front (a recessed front fitting is negative).
 ``reversed`` (spec v1.15) is the box turned round in its U, its rear panel
 toward the rack front: its offset is the rear face's distance in front of
-the ear plane. ``ear_mm``, optional, is the ear plate's thickness (0.5-10;
+the ear plane. ``ear_mm``, optional, is the ear plate's thickness (0.5-50;
 left out, the room takes 2). ``ears_loose``, optional, is a
 desktop box whose brackets come loose in the carton: its size and photos are
 the case's, and its model's ``Rack_Ears_Loose`` node shows only in a rack.
@@ -36,7 +36,7 @@ RAILS = ("none", "fixed", "sliding")
 #: The largest offset a position may give, either way (mm).
 OFFSET_MAX_MM = 2000
 #: An ear plate's thickness the block may give (mm), and the room's default.
-EAR_MM_MIN, EAR_MM_MAX, EAR_MM_DEFAULT = 0.5, 10, 2
+EAR_MM_MIN, EAR_MM_MAX, EAR_MM_DEFAULT = 0.5, 50, 2
 #: Where a 0U strip's bottom may hang by its type (mm); the lower end is a
 #: device's own (api.models.MOUNT_OFFSET_MIN_MM).
 SIDE_OFFSET_MIN_MM, SIDE_OFFSET_MAX_MM = -200, 2000

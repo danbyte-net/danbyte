@@ -107,7 +107,7 @@ describe("reversed and the ear plate", () => {
     expect(earPlateM(rackMountOf({ ...BLOCK, ear_mm: 4 }))).toBeCloseTo(0.004)
     expect(earPlateM(rackMountOf(BLOCK))).toBeCloseTo(EAR_PLATE_MM / 1000)
     expect(earPlateM(undefined)).toBeCloseTo(EAR_PLATE_MM / 1000)
-    expect(rackMountError({ ...BLOCK, ear_mm: 20 })).toMatch(/Ear plate/)
+    expect(rackMountError({ ...BLOCK, ear_mm: 60 })).toMatch(/Ear plate/)
     const draft = { ...rackMountDraft(C9300), ear_mm: "3" }
     expect(rackMountPayload(draft)).toEqual({ ...C9300, ear_mm: 3 })
     expect(rackMountSummary({ ...C9300, ear_mm: 3 })).toBe(

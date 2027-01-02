@@ -158,7 +158,7 @@ export function modelShiftM(info: RackMountInfo | null | undefined): number {
 export const EAR_PLATE_MM = 2
 /** The plate thicknesses a type may give (mm). */
 export const EAR_MM_MIN = 0.5
-export const EAR_MM_MAX = 10
+export const EAR_MM_MAX = 50
 
 /** How far a device with ears stands forward of where its ears' front
  * would put it (m): the plate, so its back is on the rail - the type's

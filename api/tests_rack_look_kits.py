@@ -250,7 +250,7 @@ class RackMountBlockTests(SimpleTestCase):
             ({"ears": False, "positions": {"front": 0}}, "positions"),
             ({"positions": {"front": 0}, "default": "rear"}, "default"),
             ({"colour": 1}, "rack_mount"),
-            ({"ear_mm": 30}, "ear_mm"),
+            ({"ear_mm": 60}, "ear_mm"),
             ({"ear_mm": True}, "ear_mm"),
             ({"ears": False, "ear_mm": 2}, "ear_mm"),
             ([1, 2], None),
