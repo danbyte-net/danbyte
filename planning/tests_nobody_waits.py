@@ -231,6 +231,15 @@ class ReviewTests(_Two):
             done.set()
             t.join()
 
+    def test_time_spent_waiting_is_busy_and_not_too_long(self):
+        cs = self.set_of(edits=self.here)
+        with mock.patch.object(engine, "_run_undone", side_effect=[trial.GaveWay, engine.TooLong]):
+            with self.assertRaises(engine.Busy):
+                engine.run_undone(self.tenant, self.ann, cs, seconds=3)
+        with mock.patch.object(engine, "_run_undone", side_effect=engine.TooLong):
+            with self.assertRaises(engine.TooLong):
+                engine.run_undone(self.tenant, self.ann, cs, seconds=3)
+
     def test_a_job_makes_it_start_over_a_few_times_only(self):
         watch = trial._Watch(for_anybody=False)
         cs = self.set_of(edits=self.here)

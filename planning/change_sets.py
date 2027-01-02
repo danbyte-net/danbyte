@@ -1401,11 +1401,25 @@ def run_undone(tenant, user, change_set, *, seconds=None, **how) -> tuple[dict, 
     It saves nothing, so nobody waits for it: when somebody does, it is undone
     and starts over once they are through."""
     until = time.monotonic() + (seconds or RUN_SECONDS)
+    waited = False
+
+    def work():
+        nonlocal waited
+        try:
+            return _run_undone(tenant, user, change_set, until, **how)
+        except trial.GaveWay:
+            waited = True
+            raise
+
     try:
-        return trial.again(lambda: _run_undone(tenant, user, change_set, until, **how),
-                           seconds=seconds or RUN_SECONDS)
+        return trial.again(work, seconds=seconds or RUN_SECONDS)
     except (trial.GaveWay, OperationalError) as exc:
         raise Busy from exc
+    except TooLong as exc:
+        # The time went to waiting for somebody, not to the set itself.
+        if waited:
+            raise Busy from exc
+        raise
 
 
 def _run_undone(tenant, user, change_set, until, *, outer=None, check=False, tick=None,

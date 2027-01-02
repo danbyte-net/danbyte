@@ -353,7 +353,7 @@ class FloorPlanSceneParityTests(_PinnedScene):
                  "kind": "cabinet", "cabinet": {
                      "id": str(self.cab.id), "name": "K1", "outer_width_mm": 550,
                      "outer_height_mm": 650, "outer_depth_mm": 200,
-                     "device_count": 1,
+                     "device_count": 1, "holes": [],
                  }},
                 {**tile, "id": str(self.free_tile.id), "x": 9, "y": 9,
                  "label": "future", "kind": "other"},
