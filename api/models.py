@@ -8244,6 +8244,90 @@ class DinRailTemplate(TimestampedModel, _DinRailFields):
         return self.cabinet_type.tenant_id
 
 
+#: Which way a wiring duct runs on the plate.
+DUCT_ORIENTATION_CHOICES = [("horizontal", "Horizontal"), ("vertical", "Vertical")]
+_DUCT_MM = [MinValueValidator(10), MaxValueValidator(500)]
+
+
+class _WiringDuctFields(models.Model):
+    """A wiring duct on a mounting plate: its top-left corner, from the
+    plate's top-left corner, its length along ``orientation`` and its width
+    across it - in tenths of a millimetre. Written as a set through the parent
+    and checked there (``api.cabinet_ducts``)."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    label = models.CharField(max_length=32)
+    orientation = models.CharField(
+        max_length=10, choices=DUCT_ORIENTATION_CHOICES, default="horizontal",
+        help_text="Which way the duct runs on the plate.",
+    )
+    x_mm = models.DecimalField(
+        "left edge (mm)", max_digits=6, decimal_places=1, validators=_RAIL_MM,
+    )
+    y_mm = models.DecimalField(
+        "top edge (mm)", max_digits=6, decimal_places=1, validators=_RAIL_MM,
+    )
+    length_mm = models.DecimalField(
+        "length (mm)", max_digits=6, decimal_places=1,
+        validators=[MinValueValidator(10), MaxValueValidator(5000)],
+    )
+    width_mm = models.DecimalField(
+        "width (mm)", max_digits=5, decimal_places=1, default=40, validators=_DUCT_MM,
+        help_text="Across the duct, on the plate.",
+    )
+    depth_mm = models.DecimalField(
+        "depth (mm)", max_digits=5, decimal_places=1, default=60, validators=_DUCT_MM,
+        help_text="How far the duct stands out from the plate.",
+    )
+    slotted = models.BooleanField(
+        default=True, help_text="Slots in the side walls; off for solid walls.",
+    )
+    lid = models.BooleanField(default=True, help_text="The duct has a lid.")
+
+    class Meta:
+        abstract = True
+
+    def __str__(self) -> str:
+        return self.label
+
+
+class CabinetDuct(TimestampedModel, _WiringDuctFields):
+    cabinet = models.ForeignKey(Cabinet, on_delete=models.CASCADE, related_name="ducts")
+
+    class Meta:
+        ordering = ["y_mm", "x_mm", "label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cabinet", "label"], name="uniq_cabinetduct_cabinet_label"
+            )
+        ]
+
+    @property
+    def tenant_id(self):
+        """The cabinet's, for anything that stamps a row's tenant."""
+        return self.cabinet.tenant_id
+
+
+class CabinetDuctTemplate(TimestampedModel, _WiringDuctFields):
+    """A wiring duct every cabinet of the type starts with."""
+
+    cabinet_type = models.ForeignKey(
+        CabinetType, on_delete=models.CASCADE, related_name="duct_templates"
+    )
+
+    class Meta:
+        ordering = ["y_mm", "x_mm", "label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cabinet_type", "label"], name="uniq_cabinetducttemplate_type_label"
+            )
+        ]
+
+    @property
+    def tenant_id(self):
+        return self.cabinet_type.tenant_id
+
+
 # ─── Device roles + platforms (shared by Device + VirtualMachine) ────────────
 
 #: The mountings a role or tile type may suggest for a new floor-plan tile
