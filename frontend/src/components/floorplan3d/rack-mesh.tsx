@@ -1,6 +1,7 @@
 import { useDrawnCableWays } from "@/lib/ports-outlined"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useFrame } from "@react-three/fiber"
+import type { ComponentProps } from "react"
 import * as THREE from "three"
 
 import type { FloorTileCheck } from "@/lib/api"
@@ -45,7 +46,7 @@ import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { DeviceLeds } from "@/lib/led-state"
 import { useDeviceLeds } from "@/lib/use-device-leds"
 import { stackModeLeds } from "@/lib/stacks"
-import { useDrawnStacksMode } from "@/lib/cables-off"
+import { RackCablesOffContext, useDrawnStacksMode } from "@/lib/cables-off"
 import { useCableWaysFill } from "@/lib/cable-ways-pref"
 import { RackCableWays } from "./cable-ways-3d"
 import { pathwayFills } from "./way-geometry"
@@ -148,7 +149,16 @@ export interface Sel {
  * low-opacity box: full ghost geometry across a hall churned the same sort
  * and fetched textures nobody could see. Still clickable to move the focus.
  */
-export function RackMesh({
+export function RackMesh(props: ComponentProps<typeof RackBody>) {
+  const cablesOff = useDrawnCableWays() === "hide"
+  return (
+    <RackCablesOffContext.Provider value={cablesOff}>
+      <RackBody {...props} />
+    </RackCablesOffContext.Provider>
+  )
+}
+
+function RackBody({
   plan,
   tile,
   check,

@@ -10,7 +10,7 @@ import { useFrame, useThree } from "@react-three/fiber"
 import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
-import { useCablesOff } from "@/lib/cables-off"
+import { RackCablesOffContext, useCablesOff } from "@/lib/cables-off"
 import type { CordEnd, CordEndStore, Vec3 } from "@/lib/cord-run"
 import { fibreColor, recolourChannel } from "@/lib/fibre-colours"
 import type { RecolourChannel } from "@/lib/fibre-colours"
@@ -680,7 +680,9 @@ export function PortPlugs({
   )
   // With the cables off only what stays in a port without one is drawn; the
   // cords still say where they start, for a traced cable.
-  const cablesOff = useCablesOff()
+  const allOff = useCablesOff()
+  const rackOff = useContext(RackCablesOffContext)
+  const cablesOff = allOff || (rackOff && ends === undefined)
   const drawnSeats = useMemo(
     () => (cablesOff ? seats.filter((s) => s.role !== "cord") : seats),
     [seats, cablesOff]

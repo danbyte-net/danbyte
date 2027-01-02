@@ -7,6 +7,11 @@ import type { StacksMode } from "@/lib/stacks-pref"
  * in the racks included. The one picked is still traced. */
 export const CablesOffContext = createContext(false)
 
+/** **Cables in racks** is on Hide (or the room's cables are off) in the rack
+ * being drawn: the plugs of its cables go with them. Stack cables have their
+ * own choice, and so do their plugs. */
+export const RackCablesOffContext = createContext(false)
+
 export function useCablesOff(): boolean {
   return useContext(CablesOffContext)
 }
