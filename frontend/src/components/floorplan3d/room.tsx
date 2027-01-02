@@ -260,6 +260,11 @@ export function Room({
 /** A ceiling with no material or color. */
 const CEILING_COLOR = "#4b4b52"
 
+/** Light from below while a ceiling is on show, as a floor throws it back:
+ * the lights stand above the ceiling, so what hangs under it would be much
+ * darker than the ceiling itself. */
+const BOUNCE = 0.6
+
 /** The ceiling over the building's outline, as thick as it is set. */
 function Ceiling({ scene }: { scene: ScenePayload }) {
   const { plan } = scene
@@ -279,19 +284,22 @@ function Ceiling({ scene }: { scene: ScenePayload }) {
       surfaceMaterial(
         of?.texture ?? "plain",
         set ?? CEILING_COLOR,
-        set ? 0.35 : 0.12
+        set ? 0.16 : 0
       ),
     [of?.texture, set]
   )
   useEffect(() => () => geometry.dispose(), [geometry])
   useEffect(() => () => material.dispose(), [material])
   return (
-    <mesh
-      geometry={geometry}
-      material={material}
-      position={[0, mm(plan.ceiling_mm), 0]}
-      raycast={() => null}
-    />
+    <>
+      <hemisphereLight args={["#000000", "#ffffff", BOUNCE]} />
+      <mesh
+        geometry={geometry}
+        material={material}
+        position={[0, mm(plan.ceiling_mm), 0]}
+        raycast={() => null}
+      />
+    </>
   )
 }
 
