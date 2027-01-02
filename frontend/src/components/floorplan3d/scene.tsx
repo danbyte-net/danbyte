@@ -47,6 +47,7 @@ import { BarButton, BarIconButton } from "@/components/map-toolbar"
 import { OpenLink } from "@/components/open-link"
 import { cn } from "@/lib/utils"
 import { Checkbox } from "@/components/ui/checkbox"
+import { BESIDE_LEVELS } from "@/components/floorplan/level-mode"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
   Dialog,
@@ -2302,7 +2303,12 @@ function TrayHud({
   )
   if (!tray) return null
   return (
-    <div className="absolute top-3 left-3 w-96 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
+    <div
+      className={cn(
+        BESIDE_LEVELS,
+        "absolute top-3 w-96 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur"
+      )}
+    >
       <div className="flex items-center gap-2">
         {tray.color && (
           <span
@@ -2435,7 +2441,12 @@ function CableHud({ planId, cableId }: { planId: string; cableId: string }) {
     </div>
   )
   return (
-    <div className="absolute top-3 left-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur">
+    <div
+      className={cn(
+        BESIDE_LEVELS,
+        "absolute top-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur"
+      )}
+    >
       {!c ? (
         <Loading className="min-h-16" />
       ) : (

@@ -92,7 +92,8 @@ import { PlanDialogs } from "./plan-dialogs"
 import { PlanHeader } from "./plan-header"
 import { createExplodeStore } from "./level-explode"
 import { LevelPanel } from "./level-panel"
-import type { LevelMode, OnionSide } from "./level-panel"
+import type { OnionSide } from "./level-panel"
+import { readLevelMode, storeLevelMode } from "./level-mode"
 import { neighbours } from "./levels"
 import { onionSkin } from "./onion-layer"
 import { useScene } from "@/components/floorplan3d/use-scene"
@@ -251,7 +252,7 @@ export function FloorPlanEditor({
   const stackData = data.stack.data
   const aligned = !!stackData?.aligned && plan?.kind !== "view"
   const [onion, setOnion] = useState<OnionSide>("off")
-  const [levelMode, setLevelMode] = useState<LevelMode>("all")
+  const [levelMode, setLevelMode] = useState(readLevelMode)
   // The 3D explode lives outside React state: the slider and Animate
   // levels move it without re-rendering this editor or the 3D scene.
   const [explode] = useState(createExplodeStore)
@@ -1820,7 +1821,10 @@ export function FloorPlanEditor({
               onion={onion}
               onOnion={setOnion}
               mode={levelMode}
-              onMode={setLevelMode}
+              onMode={(m) => {
+                setLevelMode(m)
+                storeLevelMode(m)
+              }}
               explode={explode}
             />
           )}

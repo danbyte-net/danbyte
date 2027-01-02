@@ -4,6 +4,7 @@ import type { ComponentProps } from "react"
 import type { Device, FloorPlanLiveState } from "@/lib/api"
 import { fmtMm } from "@/lib/din-geometry"
 import { cn } from "@/lib/utils"
+import { BESIDE_LEVELS } from "@/components/floorplan/level-mode"
 import { useCabinetDevices } from "@/components/cabinet-devices"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { RowCheckBadge } from "@/components/foldable-group"
@@ -98,7 +99,8 @@ export function CabinetHud({
       role="group"
       aria-label={`Cabinet ${tile.label || cabinet.name}`}
       className={cn(
-        "absolute top-3 left-3 w-60 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        BESIDE_LEVELS,
+        "absolute top-3 w-60 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
         !actions && "pointer-events-none"
       )}
     >
@@ -325,7 +327,8 @@ export function CabinetDeviceHud({
       role="group"
       aria-label={`Device ${d.name}`}
       className={cn(
-        "absolute top-3 left-3 w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        BESIDE_LEVELS,
+        "absolute top-3 w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
         !pinned && "pointer-events-none",
         className
       )}

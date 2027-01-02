@@ -10,6 +10,7 @@ import type {
   FloorPlanTray,
   FloorPlanWall,
 } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
@@ -24,6 +25,7 @@ import type { CableRoute, CableStub } from "./cable-draw"
 import { CablePopover, useCablePopover } from "./cable-popover"
 import { CanvasHints } from "./canvas-hints"
 import { FloorCanvas, tileIsZone } from "./floor-canvas"
+import { BESIDE_LEVELS } from "./level-mode"
 import type { OnionSkin } from "./onion-layer"
 import type {
   FloorCanvasApi,
@@ -561,7 +563,12 @@ export function PlanCanvas({
       {overlays}
       {cad.drawing?.status === "ready" &&
         (cadSource.mode === "image" || cadSource.error) && (
-          <div className="pointer-events-none absolute top-3 left-3 z-10">
+          <div
+            className={cn(
+              BESIDE_LEVELS,
+              "pointer-events-none absolute top-3 z-10"
+            )}
+          >
             <Badge variant={cadSource.error ? "destructive" : "secondary"}>
               {cadSource.error
                 ? cadSource.error

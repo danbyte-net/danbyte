@@ -3,6 +3,7 @@ import { useMemo } from "react"
 
 import { unitsText } from "@/lib/rack-pathways"
 import { cn } from "@/lib/utils"
+import { BESIDE_LEVELS } from "@/components/floorplan/level-mode"
 import { useMe } from "@/lib/use-me"
 import { FillBadge } from "@/components/fill-badge"
 import { BarButton, BarTip } from "@/components/map-toolbar"
@@ -50,7 +51,8 @@ export function ManagerHud({
   return (
     <div
       className={cn(
-        "absolute top-3 left-3 w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        BESIDE_LEVELS,
+        "absolute top-3 w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
         className
       )}
     >

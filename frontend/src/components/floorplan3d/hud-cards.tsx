@@ -12,6 +12,7 @@ import { memberText } from "@/lib/stacks"
 import type { DeviceStack } from "@/lib/stacks"
 import { useMe } from "@/lib/use-me"
 import { cn } from "@/lib/utils"
+import { BESIDE_LEVELS } from "@/components/floorplan/level-mode"
 import { Button } from "@/components/ui/button"
 import { ColorBadge } from "@/components/cells/color-badge"
 import { Loading } from "@/components/loading"
@@ -89,7 +90,8 @@ export function DeviceHud({
   return (
     <div
       className={cn(
-        "absolute top-3 left-3 w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        BESIDE_LEVELS,
+        "absolute top-3 w-64 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
         className
       )}
     >
@@ -313,7 +315,8 @@ export function PortHud({
       role="group"
       aria-label={`Port ${fp?.name || portLabel}`}
       className={cn(
-        "absolute top-3 left-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
+        BESIDE_LEVELS,
+        "absolute top-3 w-72 rounded-lg border border-border bg-popover/95 p-3 text-popover-foreground shadow-lg backdrop-blur",
         preview && "pointer-events-none",
         className
       )}

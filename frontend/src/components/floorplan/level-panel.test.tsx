@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from "react"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -34,7 +35,10 @@ const stack = {
   floors: [floor("g", 0), floor("1", 3300)],
 } as unknown as FloorPlanStack
 
-function panel(explode = createExplodeStore(1)) {
+function panel(
+  explode = createExplodeStore(1),
+  over: Partial<ComponentProps<typeof LevelPanel>> = {}
+) {
   render(
     <LevelPanel
       stack={stack}
@@ -46,6 +50,7 @@ function panel(explode = createExplodeStore(1)) {
       mode="all"
       onMode={() => {}}
       explode={explode}
+      {...over}
     />
   )
   return explode
@@ -92,5 +97,21 @@ describe("Animate levels", () => {
     const thumb = screen.getByRole("slider", { name: "Explode" })
     fireEvent.keyDown(thumb, { key: "ArrowRight" })
     expect(explode.get()).toBeCloseTo(0.05)
+  })
+})
+
+describe("the panel's place", () => {
+  it("is the same in 2D and 3D, and its rows stay in every mode", () => {
+    panel(createExplodeStore(0), { mode: "only" })
+    const in3d = screen.getByLabelText("Levels").className
+    expect(
+      screen.getByRole("button", { name: "Animate levels" })
+    ).toHaveProperty("disabled", true)
+    expect(
+      screen.getByRole("slider", { name: "Explode" }).dataset.disabled
+    ).toBe("")
+    cleanup()
+    panel(createExplodeStore(0), { view3d: false })
+    expect(screen.getByLabelText("Levels").className).toBe(in3d)
   })
 })

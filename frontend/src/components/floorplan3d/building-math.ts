@@ -1,7 +1,7 @@
 import type { FloorPlanFloor } from "@/lib/api"
 import { levelToLevel } from "@/components/floorplan/levels"
 
-import type { LevelMode } from "@/components/floorplan/level-panel"
+import type { LevelMode } from "@/components/floorplan/level-mode"
 
 import type { SceneWall } from "./world"
 
