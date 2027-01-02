@@ -60,7 +60,7 @@ Drag to turn, right-drag to move and scroll to zoom. See
 | **Reset view** | Back to how the side looked at first |
 | **Ports** | Outlines every port in the color of its speed and makes the plugs see-through. A port in use is filled |
 | **Stack** | Draws the whole [switch stack](virtual-chassis.md#on-the-device-page) with its cables. With **Ports** on, every member shows its port colours |
-| **Display** | How [pluggables](model-packs.md) and stack cables are drawn |
+| **Display** | How [pluggables](model-packs.md) and stack cables are drawn. **Show mounted** draws a device that is [mounted on a floor plan](devices.md#room) with the wall, ceiling or pole it hangs on |
 | **Fullscreen** | |
 
 Installed modules show in their bays. Click one to see it, or right-click to change it.

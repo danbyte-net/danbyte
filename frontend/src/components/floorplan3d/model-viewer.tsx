@@ -147,6 +147,9 @@ export interface ModelViewerProps {
   /** How the device hangs and is aimed on its floor plan. None: its
    * joints at rest, and nothing about a mounting. */
   pose?: DeviceFloorPose | null
+  /** Draw it as it hangs there, with the wall, ceiling or pole, in the
+   * three-quarter view. */
+  showMounted?: boolean
   /** The camera preset; `n` replays the same one. */
   view?: { preset: ViewPreset; n: number }
   /** The view with moving parts that is open (`model.views`), by id. */
@@ -243,7 +246,7 @@ function Fitted({
         : null,
     [pose, size, uHeight, entry.scene, fit]
   )
-  const hung = iso ? hanging : null
+  const hung = iso && props.showMounted ? hanging : null
   const aim = useMemo(
     () => poseAim(entry.scene!, fit.rotation, pose, hanging?.matrix ?? null),
     [entry.scene, fit, pose, hanging]
