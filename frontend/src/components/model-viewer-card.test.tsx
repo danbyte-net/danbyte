@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
 
+import type { DeviceFloorPose } from "@/lib/api"
 import { setPortsOutlined } from "@/lib/ports-outlined"
 import { STACK_VIEW_KEY } from "@/lib/stack-view"
 
@@ -28,6 +29,7 @@ vi.mock("@/components/floorplan3d/model-viewer", () => ({
     markers?: boolean
     outlineAll?: boolean
     stackView?: boolean
+    showMounted?: boolean
     view?: { preset: string }
     openView?: string | null
     pickBay?: string | null
@@ -38,6 +40,7 @@ vi.mock("@/components/floorplan3d/model-viewer", () => ({
       data-device={p.deviceId ?? ""}
       data-markers={String(p.markers)}
       data-outline={String(!!p.outlineAll)}
+      data-mounted={String(!!p.showMounted)}
       data-stack={String(!!p.stackView)}
       data-view={p.view?.preset}
       data-open={p.openView ?? ""}
@@ -143,6 +146,28 @@ describe("ModelViewerCard", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Stack" }))
     expect(viewer.dataset.stack).toBe("false")
+  })
+
+  it("draws a mounted device on its wall only when asked to", async () => {
+    const pose = { mount: "wall" } as DeviceFloorPose
+    mount(<ModelViewerCard source={{ model: MODEL, deviceId: "d1", pose }} />)
+    const viewer = await screen.findByTestId("model-viewer")
+    expect(viewer.dataset.mounted).toBe("false")
+    fireEvent.click(screen.getByRole("button", { name: "Display" }))
+    fireEvent.click(await screen.findByLabelText("Show mounted"))
+    expect(viewer.dataset.mounted).toBe("true")
+    // The sides show the device alone.
+    expect(viewer.dataset.view).toBe("iso")
+    fireEvent.click(screen.getByLabelText("Show mounted"))
+    expect(viewer.dataset.mounted).toBe("false")
+  })
+
+  it("greys Show mounted out for a device that stands", async () => {
+    mount(<ModelViewerCard source={{ model: MODEL, deviceId: "d1" }} />)
+    await screen.findByTestId("model-viewer")
+    fireEvent.click(screen.getByRole("button", { name: "Display" }))
+    const row = await screen.findByRole("group", { name: "Show mounted" })
+    expect(row.querySelector("button[role=switch]:disabled")).toBeTruthy()
   })
 
   it("offers no Ports toggle for a type with nothing mapped", async () => {

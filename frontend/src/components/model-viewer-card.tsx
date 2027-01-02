@@ -3,7 +3,7 @@ import { Maximize2, Minimize2 } from "lucide-react"
 
 import type { Model3DEffective, ModelView } from "@/lib/api"
 import type { ModelPortsDoc } from "@/lib/model-ports"
-import { DisplayPopover } from "@/components/display-row"
+import { DisplayPopover, DisplaySwitch } from "@/components/display-row"
 import { Loading } from "@/components/loading"
 import {
   BarButton,
@@ -21,6 +21,7 @@ import { PortsToggle } from "@/components/ports-toggle"
 import { PluggablesRow, StackCablesRow } from "@/components/rack-display-menu"
 import { ViewButtons } from "@/components/view-buttons"
 import { Section } from "@/components/ui/section"
+import { setMountingShown, useMountingShown } from "@/lib/mounting-pref"
 import { usePortsOutlined } from "@/lib/ports-outlined"
 import { setStackViewOn, useStackViewOn } from "@/lib/stack-view"
 import { useStacksMode } from "@/lib/stacks-pref"
@@ -122,6 +123,8 @@ export function ModelViewerFrame({
   const outlineAll = usePortsOutlined()
   const stacksMode = useStacksMode()
   const stackPref = useStackViewOn()
+  const mounting = useMountingShown()
+  const hangs = !!source.pose?.mount && source.pose.mount !== "floor"
   const views = (stackOnly ? null : source.model.views) ?? []
   const [ownView, setOwnView] = useState<string | null>(null)
   const openId = openView === undefined ? ownView : openView
@@ -232,6 +235,17 @@ export function ModelViewerFrame({
         {source.deviceId && (
           <DisplayPopover container={fullEl}>
             <PluggablesRow />
+            <DisplaySwitch
+              label="Show mounted"
+              info="In the 3D view, with the wall, ceiling or pole it hangs on."
+              disabled={!hangs && "Not mounted on a floor plan"}
+              checked={hangs && mounting}
+              onChange={(on) => {
+                setMountingShown(on)
+                // The sides are of the device alone.
+                if (on) go("iso")
+              }}
+            />
             {source.stackId && (
               <StackCablesRow disabled={!stackOn && "Only with Stack on"} />
             )}
@@ -260,6 +274,7 @@ export function ModelViewerFrame({
             <LazyModelViewer
               {...source}
               outlineAll={outlineAll}
+              showMounted={mounting}
               stackView={stackOn}
               view={view}
               openView={open?.id ?? null}

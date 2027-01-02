@@ -312,6 +312,67 @@ describe("layManagers", () => {
     check(cables, got, [m, n], verticals)
   })
 
+  it("finds the places of each manager on its own, though cables share a way", () => {
+    const top = finger("m", 1819)
+    const low = finger("n", 663)
+    const span = { z0: 130, z1: 1997 }
+    const verticals = [
+      { ...way, ...span },
+      { ...way, ...span, key: "w", x0: -456, x1: -302 },
+    ]
+    const cables = [
+      // From a panel to a switch through the upper one, three of them past
+      // its sides.
+      ...[
+        [-199, -28],
+        [-167, -13],
+        [-135, 1],
+        [-93, 15],
+        [-61, 29],
+        [-29, 43],
+        [13, 63],
+        [45, 77],
+        [77, 91],
+        [119, 105],
+        [151, 119],
+        [183, 133],
+      ].map(([x, to], i) =>
+        cable(
+          i,
+          port(x, 1930, -29),
+          port(to, 1757, -27),
+          i < 2 || i > 10 ? { a: "m", up: i < 2 ? "w" : "v" } : { a: "m" }
+        )
+      ),
+      // Out of the rack at the top through the lower one.
+      ...[
+        [-199, -399, 196],
+        [-167, -391, 196],
+        [-135, -415, 190],
+        [-93, -351, 196],
+        [-61, -375, 196],
+        [-29, -383, 196],
+        [13, 422, 196],
+        [45, 375, 196],
+        [77, 367, 196],
+        [119, 422, 188],
+        [151, 351, 196],
+        [183, 351, 188],
+      ].map(([x, to, y], i) =>
+        cable(
+          12 + i,
+          port(x, 774, -29),
+          null,
+          { a: "n", up: to < 0 ? "w" : "v" },
+          { tail: [[to, y, 2095]], level: 1845 }
+        )
+      ),
+    ]
+    const got = layManagers({ managers: [low, top], verticals, cables })
+    expect(inside(got)).toBe(24)
+    check(cables, got, [low, top], verticals)
+  })
+
   it("does no more work than it may, and the same each time", () => {
     const m = finger("m")
     const run = (to: (i: number) => number) => {
