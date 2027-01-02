@@ -915,6 +915,11 @@ export function buildKit(
             ? stretchedRepeat(tex.repeat.y, len.v, len.ref, tile)
             : tex.repeat.y
         )
+        // The offset counts in tiles of the repeat, so it grows with it.
+        if (tex.repeat.x)
+          t.offset.x = (tex.offset.x * t.repeat.x) / tex.repeat.x
+        if (tex.repeat.y)
+          t.offset.y = (tex.offset.y * t.repeat.y) / tex.repeat.y
         t.needsUpdate = true
         rec[slot] = t
       }
