@@ -184,8 +184,15 @@ export function SideStripMesh({
               document.body.style.cursor = ""
             }}
           >
-            <planeGeometry args={[STRIP_PORT_QUAD_M, STRIP_PORT_QUAD_M]} />
+            <planeGeometry
+              args={at.size ?? [STRIP_PORT_QUAD_M, STRIP_PORT_QUAD_M]}
+            />
             <meshStandardMaterial
+              // Over the model's own outlet: a tint it shows through.
+              key={drawsModel && at.size ? "tint" : "cell"}
+              transparent={drawsModel && !!at.size}
+              opacity={drawsModel && at.size ? (isSel || isHot ? 0.7 : 0.4) : 1}
+              depthWrite={!(drawsModel && at.size)}
               color={cell}
               emissive={cell}
               emissiveIntensity={isSel || isHot ? 0.6 : 0.25}

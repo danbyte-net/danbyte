@@ -229,7 +229,32 @@ def racked_device_geo(d, img, feed_types, viewable_types) -> dict:
     geo["model"] = None if viewable_types is None or not placed else effective(
         d, type_viewable=bool(dt and dt.id in viewable_types), load_parts=False
     )
+    if d.position is None and geo["model"]:
+        if ports := strip_ports(d):
+            geo["strip_ports"] = ports
     return geo
+
+
+def strip_ports(d) -> dict:
+    """``{name: [x, y, z, nx, ny, nz, w, h]}``: where a side-mounted strip's
+    drawn model has its outlets and inlets (its ``port:`` anchors), in metres
+    in the model's own frame, ``w`` and ``h`` 0 when it gives no opening. The
+    room hangs the model by that frame, so this needs no model file."""
+    from .model_3d import drawn_owner
+
+    owner = drawn_owner(d)
+    ports = ((owner.model_anchors if owner is not None else None) or {}).get("ports")
+    if not isinstance(ports, dict):
+        return {}
+    names = {p.name for p in d.power_ports.all()} | {o.name for o in d.power_outlets.all()}
+    out = {}
+    for name, a in ports.items():
+        if name not in names or not isinstance(a, dict):
+            continue
+        p, n, s = a.get("p"), a.get("n") or (0, 0, 1), a.get("s") or (0, 0)
+        if isinstance(p, list) and len(p) == 3 and len(n) == 3 and len(s) == 2:
+            out[name] = [round(float(v), 4) for v in (*p, *n, *s)]
+    return out
 
 
 #: A resolved pathway's fields the 3D views read (api.rack_pathways).

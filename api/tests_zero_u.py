@@ -190,3 +190,40 @@ class ZeroUMountTests(APITestCase):
         self.assertEqual(dev["mount"], "side_right")
         self.assertEqual(dev["mount_offset_mm"], 100)
         self.assertEqual(dev["mount_span_u"], 38)
+
+
+class StripPortTests(APITestCase):
+    """Where a hung strip's model has its outlets (api.scene_geo.strip_ports)."""
+
+    def _strip(self, anchors):
+        from types import SimpleNamespace as NS
+
+        named = lambda *names: NS(all=lambda: [NS(name=n) for n in names])  # noqa: E731
+        return (NS(power_ports=named("Input"), power_outlets=named("1", "2")),
+                NS(model_anchors=anchors))
+
+    def _ports(self, anchors):
+        from unittest import mock
+
+        from .scene_geo import strip_ports
+
+        d, owner = self._strip(anchors)
+        with mock.patch("api.model_3d.drawn_owner", return_value=owner):
+            return strip_ports(d)
+
+    def test_its_own_outlets_and_inlets_in_the_models_frame(self):
+        got = self._ports({"ports": {
+            "1": {"p": [0.01, 1.28, 0.05], "n": [0, 0, 1], "s": [0.03, 0.02]},
+            "Input": {"p": [0, 1.9, 0.02]},
+            # Not a power port of the strip, and a broken one.
+            "Network": {"p": [0, 0.8, 0.05]},
+            "2": {"p": [1]},
+        }})
+        self.assertEqual(got, {
+            "1": [0.01, 1.28, 0.05, 0, 0, 1, 0.03, 0.02],
+            "Input": [0, 1.9, 0.02, 0, 0, 1, 0, 0],
+        })
+
+    def test_a_model_without_anchors_gives_none(self):
+        self.assertEqual(self._ports(None), {})
+        self.assertEqual(self._ports({"ports": {}}), {})

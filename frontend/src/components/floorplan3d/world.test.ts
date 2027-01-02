@@ -638,6 +638,30 @@ describe("kitChannelSeat - 0U strips on their kit's channels", () => {
     expect(plain.seat).toBeNull()
   })
 
+  it("puts an outlet where the strip's model has it", () => {
+    const d = pdu({
+      strip_ports: {
+        "7": [0.01, 0.9, 0.05, 0, 0, 1, 0.03, 0.023],
+        Input: [0, 1.9, 0.026, 0, 1, 0, 0.015, 0.015],
+      },
+    })
+    const r = rack({ look, outer_width_mm: 800, outer_depth_mm: 1200 })
+    const b = sideStripBoxM(r, d, 0.8, 1.2)
+    const p = stripPortLocalM(b, d, "7")
+    // The model's front (+z) turned to face in (+x): its x runs to -z.
+    expect(p.dir[0]).toBeCloseTo(1, 6)
+    expect(p.x).toBeCloseTo(b.seat!.x + 0.052, 6)
+    expect(p.y).toBeCloseTo(b.y + 0.9, 6)
+    expect(p.z).toBeCloseTo(b.seat!.z - 0.01, 6)
+    expect(p.size).toEqual([0.03, 0.023])
+    // An inlet in the strip's end: its cord leaves the way the outlets face.
+    const inlet = stripPortLocalM(b, d, "Input")
+    expect(inlet.y).toBeCloseTo(b.y + 1.9, 6)
+    expect(inlet.dir[0]).toBeCloseTo(1, 6)
+    // A name the model has not: the even pitch.
+    expect(stripPortLocalM(b, d, "C13-1").size).toBeUndefined()
+  })
+
   it("puts a seated strip's outlets on the face its channel faces", () => {
     const d = pdu()
     const b = sideStripBoxM(

@@ -61,6 +61,9 @@ export interface SceneDevice {
   /** Zero-U side mounting (vertical PDU strips); ""/absent = racked. */
   mount?: "" | "side_left" | "side_right"
   mount_offset_mm?: number | null
+  /** A side-mounted strip's outlets and inlets as its model has them:
+   * `[x, y, z, nx, ny, nz, w, h]`, metres in the model's own frame. */
+  strip_ports?: Record<string, number[]>
   mount_span_u?: number | null
   u_height: number
   rack_width: "full" | "half"
@@ -1538,7 +1541,8 @@ export const STRIP_PORT_QUAD_M = 0.03
  * Outlets are named with a trailing index (`C13-01`…), so an indexed name
  * spreads down from the strip's top at a real C13 pitch, clamped inside it;
  * a non-indexed name (the inlet) sits at the strip's foot, where the supply
- * cord physically enters. `out` is the ±Z the face looks along - the stub
+ * cord physically enters. A strip on a kit's channel whose model names the
+ * outlet (`strip_ports`) has it where the model does instead. `out` is the ±Z the face looks along - the stub
  * direction for cables, the quad turn for the render.
  *
  * ONE function on purpose: SideStripMesh draws its clickable quads here and
@@ -1564,6 +1568,8 @@ export function stripPortLocalM(
   /** The way the outlet faces (level, unit): a seated strip's channel's,
    * else along z (`out`). */
   dir: [number, number]
+  /** Its opening as the model has it (m). */
+  size?: [number, number]
 } {
   const idx = Number(/(\d+)\s*$/.exec(portName)?.[1] ?? 0)
   const top = strip.y + strip.h
@@ -1581,6 +1587,31 @@ export function stripPortLocalM(
   // model's front, spec §14): the quads sit on that face, over the model's
   // outlets, not on a box face behind it.
   const seat = strip.seat
+  const own = seat ? dev.strip_ports?.[portName] : undefined
+  if (seat && own) {
+    // Where its model has it, turned as the model is: front (+Z) to the
+    // channel's `out`.
+    const [sin, cos] = seat.out
+    const turn = (px: number, pz: number) => [
+      px * cos + pz * sin,
+      pz * cos - px * sin,
+    ]
+    const [nx, nz] = turn(own[3], own[5])
+    const level = Math.hypot(nx, nz)
+    // An inlet in the end of the strip faces up or down: its cord leaves the
+    // way the outlets face.
+    const dir: [number, number] =
+      level > 0.5 ? [nx / level, nz / level] : [sin, cos]
+    const [px, pz] = turn(own[0], own[2])
+    return {
+      x: seat.x + px + dir[0] * 0.002,
+      y: strip.y + own[1],
+      z: seat.z + pz + dir[1] * 0.002,
+      out,
+      dir,
+      size: own[6] > 0 && own[7] > 0 ? [own[6], own[7]] : undefined,
+    }
+  }
   if (seat) {
     const [dx, dz] = seat.out
     const off =
