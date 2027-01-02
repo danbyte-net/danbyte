@@ -46,7 +46,7 @@ from .models import (
     RackKit,
     Antenna, AntennaTemplate, Application,
     Aggregate, ASN, AuxPort, AuxPortTemplate,
-    CABINET_SIZE_FIELDS, DIN_PROFILE_CHOICES, FLOOR_PLAN_MAX_GRID, Cabinet, CabinetRole, CabinetType, DinRail,
+    CABINET_SIZE_FIELDS, DIN_PROFILE_CHOICES, FLOOR_PLAN_MAX_GRID, Cabinet, CabinetDuct, CabinetDuctTemplate, CabinetRole, CabinetType, DinRail,
     DinRailTemplate, device_member_token,
     Cable, CableRoute, CableTermination, CableType, CableTypePart, Circuit, CircuitTermination,
     CircuitType, Cluster, ClusterGroup, ClusterType,
@@ -512,6 +512,7 @@ _PARENT_TENANT_PATH = {
     "ModuleRearPortTemplate": "module_type__tenant",
     "AuxPort": "device__tenant",
     "DinRail": "cabinet__tenant",
+    "CabinetDuct": "cabinet__tenant",
     "FloorPlanArea": "floor_plan__tenant",
     "FloorPlanTray": "floor_plan__tenant",
     "ModuleBay": "device__tenant",
@@ -3753,6 +3754,11 @@ class DeviceTypeSerializer(CopyOriginSerializerMixin, OwningSiteSerializerMixin,
             or _changes(inst, attrs, "din_profiles", norm=lambda v: set(v or []))
         ):
             din.check_type_change(inst, get("width_mm"), profiles)
+        if inst is not None and _changes(inst, attrs, "width_mm", "height_mm", "din_rail_mm"):
+            from . import cabinet_ducts
+
+            cabinet_ducts.check_type_change(
+                inst, {f: get(f) for f in ("width_mm", "height_mm", "din_rail_mm")})
         if inst is not None and _changes(inst, attrs, "u_height", "is_full_depth", "rack_width"):
             # Its racked devices keep the rack rules (#390).
             from . import rack_units
@@ -9780,6 +9786,104 @@ class DinRailTemplateSerializer(DinRailSerializer):
         model = DinRailTemplate
 
 
+class CabinetDuctSerializer(serializers.ModelSerializer):
+    """One wiring duct as its parent's ``ducts`` list carries it, written as
+    a rail is: ``id`` names a duct to keep, an item without one is new.
+    ``x_mm`` and ``y_mm`` are the duct's top-left corner."""
+
+    id = serializers.UUIDField(required=False)
+    label = serializers.CharField(max_length=32)
+    x_mm = serializers.DecimalField(max_digits=6, decimal_places=1, min_value=0,
+                                    max_value=5000, coerce_to_string=False)
+    y_mm = serializers.DecimalField(max_digits=6, decimal_places=1, min_value=0,
+                                    max_value=5000, coerce_to_string=False)
+    length_mm = serializers.DecimalField(max_digits=6, decimal_places=1, min_value=10,
+                                         max_value=5000, coerce_to_string=False)
+    width_mm = serializers.DecimalField(max_digits=5, decimal_places=1, min_value=10,
+                                        max_value=500, coerce_to_string=False, required=False)
+    depth_mm = serializers.DecimalField(max_digits=5, decimal_places=1, min_value=10,
+                                        max_value=500, coerce_to_string=False, required=False)
+
+    class Meta:
+        model = CabinetDuct
+        fields = ["id", "label", "orientation", "x_mm", "y_mm", "length_mm", "width_mm",
+                  "depth_mm", "slotted", "lid"]
+        # Labels are unique per parent; the whole set is checked by its parent.
+        validators = []
+
+
+class CabinetDuctTemplateSerializer(CabinetDuctSerializer):
+    class Meta(CabinetDuctSerializer.Meta):
+        model = CabinetDuctTemplate
+
+
+def _own_rows(items, key, instance, stored, word, fields, defaults) -> None:
+    """The ids in a sent set name rows of this parent (``stored``), once
+    each; on create they name nothing and are dropped. A field an item leaves
+    out keeps the row's value; a new row takes the default, or needs it (a
+    PATCH lets a list's items through without their required fields)."""
+    from . import din
+
+    rows = {r.id: r for r in stored} if instance is not None else {}
+    errors, seen = [{} for _ in items], set()
+    for i, item in enumerate(items):
+        if instance is None:
+            item.pop("id", None)
+        rid = item.get("id")
+        if rid is not None:
+            if rid not in rows:
+                errors[i]["id"] = [f"Not one of these {word}s."]
+            elif rid in seen:
+                errors[i]["id"] = [f"This {word} is listed twice."]
+            seen.add(rid)
+        for f in fields:
+            if f in item or errors[i].get("id"):
+                continue
+            if rid in rows:
+                item[f] = getattr(rows[rid], f)
+            elif f in defaults:
+                item[f] = defaults[f]
+            else:
+                errors[i][f] = ["This field is required."]
+    if any(errors):
+        raise serializers.ValidationError({key: din.by_position(errors)})
+
+
+def _check_duct_set(attrs, key, rails_key, instance) -> None:
+    """Check the wiring ducts a cabinet (``ducts``) or type
+    (``duct_templates``) will have after this write, against its plate, its
+    rails and the devices on them - whenever one of those changes."""
+    from . import cabinet_ducts, din
+
+    def get(f):
+        return attrs.get(f, getattr(instance, f, None))
+
+    width, height = get("inner_width_mm"), get("inner_height_mm")
+    if width is None or height is None:
+        return
+    items = attrs.get(key)
+    if items is not None:
+        _own_rows(items, key, instance, getattr(instance, key).all() if instance else (),
+                  "duct", cabinet_ducts.DUCT_FIELDS, cabinet_ducts.DUCT_DEFAULTS)
+    elif instance is None or not any(
+            f in attrs for f in (rails_key, "inner_width_mm", "inner_height_mm",
+                                 "outer_depth_mm")):
+        return
+    ducts = items if items is not None else cabinet_ducts.rows(getattr(instance, key).all())
+    if not ducts:
+        return
+    rails = attrs.get(rails_key)
+    sent_rails = rails is not None
+    if rails is None:
+        rails = [{"id": r.id, **din.as_dict(r)} for r in getattr(instance, rails_key).all()] \
+            if instance else []
+    cabinet_ducts.check(
+        ducts, width, height, get("outer_depth_mm"), rails=rails,
+        bodies=cabinet_ducts.bodies(instance, rails) if isinstance(instance, Cabinet) else (),
+        key=key if items is not None else None, rails_key=rails_key if sent_rails else None,
+    )
+
+
 # A plate size that no longer fits the stored rails is the field to fix.
 _PLATE_AXES = {"x": "inner_width_mm", "y": "inner_height_mm"}
 
@@ -9800,23 +9904,7 @@ def _check_rail_set(attrs, key, instance, stored, width, height) -> None:
             din.check_fit([din.as_dict(r) for r in stored], width, height,
                           field_for_axis=_PLATE_AXES)
         return
-    if instance is None:
-        for item in items:
-            item.pop("id", None)
-    else:
-        ids = {r.id for r in stored}
-        errors, seen = [{} for _ in items], set()
-        for i, item in enumerate(items):
-            rid = item.get("id")
-            if rid is None:
-                continue
-            if rid not in ids:
-                errors[i]["id"] = ["Not one of these rails."]
-            elif rid in seen:
-                errors[i]["id"] = ["This rail is listed twice."]
-            seen.add(rid)
-        if any(errors):
-            raise serializers.ValidationError({key: din.by_position(errors)})
+    _own_rows(items, key, instance, stored, "rail", din.RAIL_FIELDS, {"profile": "ts35"})
     try:
         din.check_fit(items, width, height)
     except serializers.ValidationError as exc:
@@ -9851,6 +9939,7 @@ class CabinetTypeSerializer(TaggableSerializerMixin, NumIdModelSerializer):
     )
     cabinet_count = serializers.SerializerMethodField()
     rail_templates = DinRailTemplateSerializer(many=True, required=False)
+    duct_templates = CabinetDuctTemplateSerializer(many=True, required=False)
 
     def get_cabinet_count(self, obj) -> int:
         v = getattr(obj, "cabinet_count_annotated", None)
@@ -9865,34 +9954,41 @@ class CabinetTypeSerializer(TaggableSerializerMixin, NumIdModelSerializer):
             attrs.get("inner_width_mm", getattr(self.instance, "inner_width_mm", None)),
             attrs.get("inner_height_mm", getattr(self.instance, "inner_height_mm", None)),
         )
+        _check_duct_set(attrs, "duct_templates", "rail_templates", self.instance)
         return attrs
 
     def create(self, validated_data):
-        from . import din
+        from . import cabinet_ducts, din
 
         rails = validated_data.pop("rail_templates", None)
+        ducts = validated_data.pop("duct_templates", None)
         cabinet_type = super().create(validated_data)
         if rails:
             din.save_rails(cabinet_type.rail_templates, rails)
+        if ducts:
+            cabinet_ducts.save(cabinet_type, "duct_templates", ducts, log=False)
         return cabinet_type
 
     def update(self, instance, validated_data):
         from audit.bulk import log_rail_change
 
-        from . import din
+        from . import cabinet_ducts, din
 
         rails = validated_data.pop("rail_templates", None)
+        ducts = validated_data.pop("duct_templates", None)
         instance = super().update(instance, validated_data)
         if rails is not None:
             old = din.summaries(instance.rail_templates.all())
             din.save_rails(instance.rail_templates, rails)
             log_rail_change(instance, old, din.summaries(instance.rail_templates.all()))
+        if ducts is not None:
+            cabinet_ducts.save(instance, "duct_templates", ducts)
         return instance
 
     class Meta:
         model = CabinetType
         fields = ["id", "name", "manufacturer", "manufacturer_id",
-                  *CABINET_SIZE_FIELDS, "rail_templates", "description", "cabinet_count",
+                  *CABINET_SIZE_FIELDS, "rail_templates", "duct_templates", "description", "cabinet_count",
                   "tags", "tag_ids", "created_at", "updated_at"]
         read_only_fields = ["id", "cabinet_count", "created_at", "updated_at"]
 
@@ -9944,6 +10040,7 @@ class CabinetSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin,
     document_count = serializers.SerializerMethodField()
     device_count = serializers.SerializerMethodField()
     rails = DinRailSerializer(many=True, required=False)
+    ducts = CabinetDuctSerializer(many=True, required=False)
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_location(self, obj):
@@ -10014,10 +10111,12 @@ class CabinetSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin,
         if self.instance is not None:
             from . import din
 
-            if "rails" in attrs:
-                # Locked in the request's transaction, which saves the rails:
-                # a device placed on one meanwhile is seen, or waits (#310).
-                din.check_rail_devices(attrs["rails"], din.lock_rails(self.instance))
+            # Locked in the request's transaction, which saves the rails: a
+            # device placed on one meanwhile is seen, or waits (#310).
+            if "rails" in attrs or "ducts" in attrs:
+                locked = din.lock_rails(self.instance)
+                if "rails" in attrs:
+                    din.check_rail_devices(attrs["rails"], locked)
             # Its devices are at its site (#277): they move out before it moves.
             site = attrs.get("site")
             if site is not None and site.pk != self.instance.site_id:
@@ -10027,28 +10126,46 @@ class CabinetSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin,
                         f"{n} device{'s are' if n != 1 else ' is'} in it, at its site"
                         " - move them out first."
                     )})
+        cabinet_type = attrs.get("cabinet_type") if self.instance is None else None
+        if cabinet_type is not None and "ducts" not in attrs:
+            # A new cabinet starts with its type's wiring ducts too; a clash
+            # is with the sizes or rails sent, not with ducts nobody sent.
+            from . import cabinet_ducts
+
+            attrs["ducts"] = [cabinet_ducts.as_dict(t) for t in cabinet_type.duct_templates.all()]
+            cabinet_ducts.check(
+                attrs["ducts"], attrs["inner_width_mm"], attrs["inner_height_mm"],
+                attrs.get("outer_depth_mm"), rails=attrs.get("rails", []), rails_key="rails")
+        else:
+            _check_duct_set(attrs, "ducts", "rails", self.instance)
         return attrs
 
     def create(self, validated_data):
-        from . import din
+        from . import cabinet_ducts, din
 
         rails = validated_data.pop("rails", None)
+        ducts = validated_data.pop("ducts", None)
         cabinet = super().create(validated_data)
         if rails:
             din.save_rails(cabinet.rails, rails)
+        if ducts:
+            cabinet_ducts.save(cabinet, "ducts", ducts, log=False)
         return cabinet
 
     def update(self, instance, validated_data):
         from audit.bulk import log_rail_change
 
-        from . import din
+        from . import cabinet_ducts, din
 
         rails = validated_data.pop("rails", None)
+        ducts = validated_data.pop("ducts", None)
         instance = super().update(instance, validated_data)
         if rails is not None:
             old = din.summaries(instance.rails.all())
             din.save_rails(instance.rails, rails)
             log_rail_change(instance, old, din.summaries(instance.rails.all()))
+        if ducts is not None:
+            cabinet_ducts.save(instance, "ducts", ducts)
         return instance
 
     class Meta:
@@ -10056,7 +10173,7 @@ class CabinetSerializer(StatusSerializerMixin, CustomFieldsSerializerMixin,
         fields = ["id", "name", "facility_id", "site", "site_id",
                   "location", "location_id", "room", "room_id", "role", "role_id",
                   "cabinet_type", "cabinet_type_id", "status", "status_id",
-                  *CABINET_SIZE_FIELDS, "rails", "description", "document_count",
+                  *CABINET_SIZE_FIELDS, "rails", "ducts", "description", "document_count",
                   "device_count",
                   "tags", "tag_ids", "custom_fields", "created_at", "updated_at"]
         read_only_fields = ["id", "document_count", "device_count", "created_at",

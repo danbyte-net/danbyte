@@ -94,14 +94,17 @@ value that isn't right is left out and reported. The outer height and the rack's
 
 | Call | What it does |
 |---|---|
-| `/api/cabinets/`, `/api/cabinet-types/`, `/api/cabinet-roles/` | Cabinets with their `rails`, and types with `rail_templates` |
+| `/api/cabinets/`, `/api/cabinet-types/`, `/api/cabinet-roles/` | Cabinets with their `rails` and `ducts`, and types with `rail_templates` and `duct_templates` |
 | `POST /api/cabinets/<id>/arrange/` | `{"placements": [{"device_id", "din_rail_id", "din_offset_mm"}]}`, at most 500. All or none |
-| `POST /api/cabinets/<id>/sync-from-type/` | Without `apply` it only says what differs. `sizes` and `rails` limit it |
+| `POST /api/cabinets/<id>/sync-from-type/` | Without `apply` it only says what differs. `sizes`, `rails` and `ducts` limit it |
 | `GET /api/cabinets/<id>/models/` | The 3D models of its devices |
 | `POST /api/cabinets/<id>/export/pdf/` | One sheet, as for a rack. A4 landscape by default |
 
 - Writing `rails` replaces all of them. One with an `id` is changed, one without is new, and those you leave out are deleted. Each is `{"id", "label", "profile", "x_mm", "y_mm", "length_mm"}`, from the top left corner of the
   plate. `y_mm` is the middle of the rail.
+- `ducts` are the wiring ducts, written the same way. Each is `{"id", "label", "orientation", "x_mm", "y_mm", "length_mm", "width_mm", "depth_mm", "slotted", "lid"}`. `x_mm` and `y_mm` are the top left corner of the duct.
+  `orientation` is `horizontal` or `vertical`; the length goes along it and the width across it. A new duct without them is horizontal, 40 mm wide, 60 mm deep, slotted and with a lid.
+- A duct can't lie over a rail, over a device on a rail, or over another duct in the same direction. Two ducts can cross.
 - The plate is `inner_width_mm` and `inner_height_mm`, and the box `outer_width_mm`, `outer_height_mm` and `outer_depth_mm`.
 - A device takes `cabinet_id`, `din_rail_id` and `din_offset_mm`, from the left end of the rail. Without an offset it gets the first gap.
 - A type or role that is in use answers 409.

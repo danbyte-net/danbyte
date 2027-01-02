@@ -477,6 +477,12 @@ def import_bundle(
                 fields.get("width_mm", existing.width_mm),
                 fields.get("din_profiles", existing.din_profiles),
             )
+            from . import cabinet_ducts
+
+            cabinet_ducts.check_type_change(existing, {
+                f: fields.get(f, getattr(existing, f))
+                for f in ("width_mm", "height_mm", "din_rail_mm")
+            })
             # And its racked devices the rack rules (#390).
             from .rack_units import check_type_change as check_rack_type_change
 
