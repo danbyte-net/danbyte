@@ -43,6 +43,8 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 | Go back to the first view | The round arrow, **Reset view**, or ++0++ with the pointer over the rack |
 | Find the ports | **Ports** outlines every port in the color of its speed and makes the plugs and cables see-through. A port in use is filled |
 | Choose what is drawn | **Display** |
+| Hide or show the cables | ++k++ with the pointer over the rack |
+| Put the lids on the cable managers, or take them off | ++l++ with the pointer over the rack |
 | Save a picture | **PNG** |
 
 **Display** has these choices. Your browser keeps them, and the 3D room uses the same ones:
@@ -55,6 +57,7 @@ Choose **3D** in the toolbar. You move around as in [the 3D room](../../features
 | **Cables in racks** | Shows, ghosts or hides cables with a [route in the rack](cables.md#cable-ways) |
 | **Cable shape** | How short patch cables hang, see [Cable shape](cables.md#cable-shape) |
 | **Stack cables** | Shows, ghosts or hides stack cables |
+| **Lids** | The [lids of the cable managers](cables.md#lid). ++l++ does the same |
 | **Cable manager fill** | Colors the cable managers by how full they are |
 
 The rack is drawn without its doors here. They show in the [3D room](../../features/floor-plans/3d.md).

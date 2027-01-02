@@ -76,6 +76,7 @@ describe("the rack's Display menu", () => {
       "Cables in racks",
       "Cable shape",
       "Stack cables",
+      "Lids",
       "Cable manager fill",
     ])
       expect(screen.getAllByLabelText(label).length).toBeGreaterThan(0)

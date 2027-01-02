@@ -103,6 +103,7 @@ import { newModelBudget, useDrawnModelDevices } from "./rack-model-draw"
 import { useDeviceLedsPayload } from "@/lib/use-device-leds"
 import { stackCableIds, stackOf } from "@/lib/stacks"
 import { CablesOffContext } from "@/lib/cables-off"
+import { setLidsShown, useLidsShown, useViewKey } from "@/lib/lids-pref"
 import { useStacksMode } from "@/lib/stacks-pref"
 import type { Sel, ShellMode } from "./rack-mesh"
 import { RackHud } from "./rack-hud"
@@ -469,6 +470,8 @@ export default function FloorScene3D({
   const [waysStore] = useState(() => new CableWayStore())
   const [traceStore] = useState(() => new TraceStore())
   const waysMode = useCableWaysMode()
+  const lidsShown = useLidsShown(showCables ? waysMode : "hide")
+  useViewKey("l", () => setLidsShown(!lidsShown))
   const pickWayRef = useRef<(id: string) => void>(() => {})
   /** An opened tray: near rail dropped in 3D, contents listed in the HUD. */
   const [traySel, setTraySel] = useState<string | null>(null)

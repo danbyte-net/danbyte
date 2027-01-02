@@ -7,7 +7,6 @@ import { useMe } from "@/lib/use-me"
 import { FillBadge } from "@/components/fill-badge"
 import { BarButton, BarTip } from "@/components/map-toolbar"
 
-import { LidButton } from "./lid-button"
 import { managerLoads, rackManagers } from "./rack-managers"
 import type { SceneRack } from "./world"
 
@@ -126,7 +125,6 @@ export function ManagerHud({
           </Link>
         </BarButton>
       )}
-      <LidButton rackId={rack.id} pathway={m.pathway} />
       {onToggleFocus && (
         <BarTip tip="Focus" shortcut="F">
           <BarButton

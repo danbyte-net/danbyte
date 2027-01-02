@@ -90,14 +90,18 @@ In the API it is `way_out` on `/api/rack-pathways/`.
 
 ### The lid of a cable manager {#lid}
 
-Some models have a lid. Edit the manager and choose **Lid**:
+Some models have a lid. In a 3D view press ++l++, or use **Display → Lids**, to put all lids on or take them off. Your browser
+remembers it. Until you choose, they are off while the view shows cables.
+
+For one manager, edit it and choose **Lid**:
 
 | | |
 |---|---|
-| **Auto** | On, and off while the 3D view shows cables |
-| **On**, **Off** | Always on, or always off |
+| **Auto** | Off while the 3D view shows cables, until you choose |
+| **On** | On, until you choose |
+| **Off** | This manager has no lid |
 
-You can also select the manager in 3D and press **Take lid off** or **Put lid on**. In the API it is `lid` on `/api/rack-pathways/`, and `has_lid` tells whether the model has one.
+In the API it is `lid` on `/api/rack-pathways/`, and `has_lid` tells whether the model has one.
 
 ### Arrange the cables in a manager {#arrange-cables}
 

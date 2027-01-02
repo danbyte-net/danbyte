@@ -190,6 +190,7 @@ describe("what each view lists", () => {
       "Draw as",
       "Cables in racks",
       "Stack cables",
+      "Lids",
       "Cable manager fill",
     ])
     go("Room")

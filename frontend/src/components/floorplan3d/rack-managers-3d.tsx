@@ -5,6 +5,7 @@ import type { ThreeEvent } from "@react-three/fiber"
 import * as THREE from "three"
 
 import { EAR_PLATE_MM } from "@/lib/rack-mount"
+import { useLidsChoice } from "@/lib/lids-pref"
 import { LID_COVER } from "@/lib/port-covers"
 import { lidShown, unitsText } from "@/lib/rack-pathways"
 
@@ -151,17 +152,18 @@ export function RackManagers({
 }) {
   const loads = useMemo(() => managerLoads(rack, managers), [rack, managers])
   const width = rackFrameWidthM(rack)
+  const lidsChoice = useLidsChoice()
   const lids = useMemo(
     () =>
       Object.fromEntries(
         managers
-          .filter((m) => !lidShown(m.pathway.lid, cables))
+          .filter((m) => !lidShown(m.pathway.lid, cables, lidsChoice))
           .map((m) => [
             m.id,
             { leds: {}, bays: {}, locate: null, covers: [LID_COVER] },
           ])
       ),
-    [managers, cables]
+    [managers, cables, lidsChoice]
   )
   const ghosted = (id: string) =>
     focusId != null && focusId !== id && selectedId !== id

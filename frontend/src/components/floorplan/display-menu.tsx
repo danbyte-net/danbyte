@@ -34,6 +34,7 @@ import {
   useCableWaysFill,
   useCableWaysMode,
 } from "@/lib/cable-ways-pref"
+import { setLidsShown, useLidsChoice } from "@/lib/lids-pref"
 import {
   PLUGGABLES_LABEL,
   PLUGGABLES_MODES,
@@ -54,6 +55,7 @@ import {
   setStacksMode,
   useStacksMode,
 } from "@/lib/stacks-pref"
+import { LidsRow } from "@/components/rack-display-menu"
 import { useMe } from "@/lib/use-me"
 import { cn } from "@/lib/utils"
 
@@ -253,6 +255,7 @@ function useBrowserPrefs(prefs: PlanViewPrefs) {
     one(useCableShape(), CABLE_SHAPE_DEFAULT, setCableShape),
     one(useCableWaysMode(), "show", setCableWaysMode),
     one(useCableWaysFill(), false, setCableWaysFill),
+    one(useLidsChoice(), null, setLidsShown),
     one(prefs.cableScale, 1, prefs.setCableScale),
     one(prefs.cableLook, "auto", prefs.setCableLook),
     one(prefs.quality3d, "auto", prefs.setQuality3d),
@@ -602,6 +605,7 @@ function Cables3D({ prefs }: TabProps) {
     <>
       <DisplaySwitch
         label="Cables"
+        shortcut="K"
         checked={prefs.show3dCables}
         onChange={(v) => setViewPref("show_3d_cables", v)}
       />
@@ -665,6 +669,7 @@ function Cables3D({ prefs }: TabProps) {
         }))}
         onChange={setStacksMode}
       />
+      <LidsRow cables={prefs.show3dCables ? ways : "hide"} />
       <DisplaySwitch
         label="Cable manager fill"
         info="Colors each cable manager in the racks by how full it is."
