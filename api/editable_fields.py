@@ -152,7 +152,8 @@ def _routed_viewsets():
 
     for _prefix, viewset, _basename in router.registry:
         queryset = getattr(viewset, "queryset", None)
-        if queryset is None:
+        # A list that only reads (/api/cable-managers/) owns no writes.
+        if queryset is None or not (hasattr(viewset, "create") or hasattr(viewset, "update")):
             continue
         yield queryset.model, viewset
 
