@@ -89,7 +89,7 @@ import { useDeviceMenus } from "@/components/model-viewer-menus"
 import type { OnDeviceMenu } from "@/components/model-viewer-menus"
 import type { FlyToRequest, NavApi } from "./camera-rig"
 import { isEditableTarget, useEscapeLadder } from "./escape"
-import { edgeSolids, tileSolids, wallSolids } from "./solids"
+import { edgeSolids, middleOf, tileSolids, wallSolids } from "./solids"
 import { ViewControl } from "./view-control"
 import type { MenuSpot } from "./view-control"
 import { ViewMenu } from "./view-menu"
@@ -1602,6 +1602,8 @@ export default function FloorScene3D({
                 ...(showWalls ? wallSolids(plan, data.walls ?? []) : []),
                 ...tileSolids(plan, namedTiles),
               ]}
+              walls={showWalls ? wallSolids(plan, data.walls ?? []) : []}
+              home={middleOf(plan, tileSolids(plan, namedTiles))}
             />
           )}
           {shownRacks.map((t) => (

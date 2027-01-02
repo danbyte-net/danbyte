@@ -74,12 +74,15 @@ export class ViewControl {
   /** Walking is asked for (WalkRig is mounted), and where from. */
   walking = false
   walkAt: Vec3 | null = null
+  /** Somebody pointed at it, rather than the middle of the view. */
+  walkPicked = false
   /** WalkRig has the camera; the rig stands still. */
   held = false
 
   /** Walk from a point, or from what the middle of the view shows. */
   startWalk(at: Vec3 | null = null) {
     if (!this.canWalk || this.walking) return
+    this.walkPicked = at !== null
     this.walkAt = at ?? this.nav?.ahead() ?? null
     this.nav?.remember()
     this.walking = true
