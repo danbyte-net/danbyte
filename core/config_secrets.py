@@ -160,6 +160,15 @@ _POLICIES = frozenset({
     "community-list", "community-set"})
 
 
+def _section(line: str) -> int:
+    """What the lines after RouterOS's ``/snmp community`` have to know. They
+    aren't indented, and the next line with a ``/`` ends it."""
+    return _SNMP | _SNMP_COMMUNITY if _ROUTEROS_COMMUNITY.match(line) else 0
+
+
+_ROUTEROS_COMMUNITY = re.compile(r"/snmp[ /]+community\b", re.IGNORECASE)
+
+
 def _norm(word: str) -> str:
     return word.strip(_EDGE).lower()
 
@@ -175,8 +184,9 @@ def _names_secret(word: str) -> bool:
                for part in _SPLIT.split(low))
 
 
-def _words(line: str) -> list[tuple[int, int]]:
-    """Where each word of ``line`` is. ``password=x`` and ``<key>x`` are two."""
+def _words(line: str, names: bool = False) -> list[tuple[int, int]]:
+    """Where each word of ``line`` is. ``password=x`` and ``<key>x`` are two, and so
+    is ``-auth=key,x``. ``names``: ``name=x`` too."""
     out = []
     for m in _TOKEN.finditer(line):
         start, end = m.span()
@@ -188,8 +198,9 @@ def _words(line: str) -> list[tuple[int, int]]:
         if line[start] not in "\"'" or ":" in line[start:end] or "=" in line[start:end]:
             at = start
             for i in range(start, end):
-                if line[i] in "=:>":
-                    if i + 1 < end and _names_secret(line[at:i]):
+                if line[i] in "=:>" or line[i] == "," and line[at - 1:at] == "=":
+                    if i + 1 < end and (_names_secret(line[at:i]) or names
+                                        and line[at:i + 1].lower() == "name="):
                         out.append((start, i + 1))
                         start = i + 1
                     at = i + 1
@@ -230,7 +241,7 @@ class _Line:
         self.under = under
         self.fine = fine
         self.prefix = prefix
-        self.spans = _words(line)
+        self.spans = _words(line, bool(under & _SNMP_COMMUNITY))
         self.low = [_norm(line[a:b]) for a, b in self.spans]
         last = len(self.low) - 1
         keep = [i for i in range(last + 1)
@@ -266,6 +277,8 @@ class _Line:
             return None
         if self.under & _SNMP_COMMUNITY and i == 0 and low[:2] == ["set", "name"]:
             return 2 if len(low) > 2 else None
+        if self.under & _SNMP_COMMUNITY and self.raw(i).lower() == "name=":
+            return i + 1   # RouterOS: what a community is called is the community
         if word == "host" and i and low[i - 1] in ("snmp-server", "snmp"):
             return self._host(i + 1)
         if word == "trap" and _is_address(rest[0]) and len(rest) > 1 and self._snmp(i):
@@ -490,6 +503,7 @@ def mask_line(line: str, parents: Iterable[str] = (), *, marked: bool = False) -
 def _walk(text: str) -> Iterator[tuple[int, str, int, bool]]:
     """``(number, line, what it is under, whether it is inside a key)``."""
     stack: list[tuple[int, int]] = []
+    section = 0
     pem = dump = quoted = False
     for n, line in enumerate(text.split("\n"), 1):
         line = line.rstrip("\r")
@@ -510,7 +524,9 @@ def _walk(text: str) -> Iterator[tuple[int, str, int, bool]]:
         indent = len(line) - len(line.lstrip())
         while stack and stack[-1][0] >= indent:
             stack.pop()
-        under = stack[-1][1] if stack else 0
+        if line.startswith("/"):
+            section = _section(line)
+        under = section | (stack[-1][1] if stack else 0)
         yield n, line, under, False
         stack.append((indent, under | _flags(line)))
         if "-----BEGIN" in line and "-----END" not in line:

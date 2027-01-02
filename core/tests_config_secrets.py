@@ -16,6 +16,13 @@ HEX = "9c1185a5c5e9fc54612808977ee8f548b2258d31"
 
 #: ``(line, what is shown)``. The secret of each is one of those above.
 HIDDEN = [
+    # Arista's TerminAttr (#666)
+    (f"   exec /usr/bin/TerminAttr -cvaddr=192.0.2.1:9910 -cvauth=key,{S} -cvvrf=MGMT",
+     f"   exec /usr/bin/TerminAttr -cvaddr=192.0.2.1:9910 -cvauth=key,{MASK}"),
+    (f"exec /usr/bin/TerminAttr -ingestauth=key,{S}",
+     f"exec /usr/bin/TerminAttr -ingestauth=key,{MASK}"),
+    (f"exec /usr/bin/TerminAttr -cvauth=token-secure,{S}",
+     f"exec /usr/bin/TerminAttr -cvauth=token-secure,{MASK}"),
     # Cisco IOS, NX-OS, EOS
     (f"enable secret 5 {HASH5}", f"enable secret 5 {MASK}"),
     (f"enable secret 9 {HASH9}", f"enable secret 9 {MASK}"),
@@ -313,6 +320,22 @@ class MaskTests(SimpleTestCase):
 
 
 class TextTests(SimpleTestCase):
+    def test_a_routeros_community(self):
+        """Its lines aren't indented (#666)."""
+        text = ("/snmp community\n"
+                f"set [ find default=yes ] addresses=192.0.2.0/24 name={S}\n"
+                f"add name=\"{S} x\" \\\n    name={S}\n"
+                "/interface bridge\nadd name=bridge1\n"
+                f"/snmp community add name={S}\n/system identity\nset name=core")
+        out = mask_text(text)
+        self.assertNotIn(S, out)
+        self.assertIn("name=bridge1", out)
+        self.assertIn("set name=core", out)
+        self.assertIn(f"addresses=192.0.2.0/24 name={MASK}", out)
+        self.assertEqual(mask_line(f"add name={S}", ["/snmp community"]), f"add name={MASK}")
+        self.assertEqual(secret_lines(f"/snmp community\nset name={S}"), [2])
+        self.assertEqual(secret_lines("/snmp community\nset name=*"), [])
+
     def test_a_key_over_several_lines(self):
         text = "\r\n".join([
             "hostname r1",
