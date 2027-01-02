@@ -17,7 +17,11 @@ beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false
   Element.prototype.scrollIntoView = () => {}
 })
-afterEach(cleanup)
+afterEach(async () => {
+  cleanup()
+  // A closing menu gives the focus back in a timer: before jsdom is gone.
+  await new Promise((done) => setTimeout(done, 0))
+})
 
 const plan = {
   id: "p1",
