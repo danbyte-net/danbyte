@@ -98,6 +98,7 @@ value that isn't right is left out and reported. The outer height and the rack's
 | `POST /api/cabinets/<id>/arrange/` | `{"placements": [{"device_id", "din_rail_id", "din_offset_mm"}]}`, at most 500. All or none |
 | `POST /api/cabinets/<id>/sync-from-type/` | Without `apply` it only says what differs. `sizes`, `rails`, `ducts` and `holes` limit it |
 | `GET /api/cabinets/<id>/models/` | The 3D models of its devices |
+| `GET /api/cabinets/<id>/cables/` | The cables at its devices, with both ends. `inside` says which ends are in the cabinet. An end on a device that you may not view is only `hidden` |
 | `POST /api/cabinets/<id>/export/pdf/` | One sheet, as for a rack. A4 landscape by default |
 
 - Writing `rails` replaces all of them. One with an `id` is changed, one without is new, and those you leave out are deleted. Each is `{"id", "label", "profile", "x_mm", "y_mm", "length_mm"}`, from the top left corner of the

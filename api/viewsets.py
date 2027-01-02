@@ -9533,6 +9533,32 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         cabinet = self.get_object()
         return _models_answer(request, Device.objects.filter(cabinet=cabinet))
 
+    @extend_schema(
+        summary="The cables in a cabinet, as the 3D views draw them",
+        request=None,
+        responses=OpenApiResponse(
+            response=OpenApiTypes.OBJECT,
+            description=(
+                "`cables`: every cable the caller may view with an end on a device in "
+                "the cabinet: `id`, `label`, `type`, `color`, `outer_diameter_mm`, "
+                "`min_bend_mm` and its `ends`. An end has `end` (A or B), `inside` "
+                "(on a device in this cabinet), `device`, `device_name` and `port`; "
+                "one on a device the caller may not view has `hidden` and no names, "
+                "one on a power feed or a circuit no device. "
+                "`hidden_count`: the cables left out. `model_ports`: where the ports "
+                "are on the 3D models, by device id."
+            ),
+        ),
+    )
+    @action(detail=True, methods=["get"], url_path="cables")
+    @revision_scope.scoped
+    def cables(self, request, pk=None):
+        """The cables at the devices in this cabinet, and where they end."""
+        from . import cabinet_cables
+
+        return Response(cabinet_cables.payload(
+            self.get_object(), request.user, _get_active_tenant(request)))
+
     @action(detail=True, methods=["post"], url_path="sync-from-type")
     def sync_from_type(self, request, pk=None):
         """Re-align this cabinet with its type - the twin of the rack action.
@@ -16312,7 +16338,7 @@ class FloorPlanViewSet(TenantScopedViewSet):
         tiles_qs = list(visible(src.tiles.select_related(
             "tile_type", "role_type", "rack__role", "cabinet__role", "device__role",
             "cabinet__cabinet_type", "device__device_type", "mount_tray",
-        ), "floorplantile"))
+        ).prefetch_related("cabinet__holes"), "floorplantile"))
         if crop is not None:
             tiles_qs = [t for t, _e in snaps.in_crop("tiles", tiles_qs, crop)]
         links = TileLinks(user, tenant)

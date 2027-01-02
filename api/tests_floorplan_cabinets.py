@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 
 from .models import (
     Cabinet,
+    CabinetHole,
     Cable,
     CableTermination,
     Device,
@@ -42,6 +43,22 @@ class _CabinetOnPlan(_Base):
         self.tile = FloorPlanTile.objects.create(floor_plan=self.plan, tile_type=self.tt,
                                                  x=2, y=2, width=1, height=1,
                                                  link_kind="cabinet", cabinet=self.cab)
+
+    def viewer(self, types):
+        from django.contrib.auth.models import User
+
+        from auth_api.models import ObjectPermission, UserProfile
+
+        user = self.reader = User.objects.create_user("viewer", password="x")
+        UserProfile.objects.create(user=user).tenants.add(self.tenant)
+        perm = ObjectPermission.objects.create(
+            name="g", object_types=list(types), actions=["view"])
+        perm.users.add(user)
+        perm.tenants.add(self.tenant)
+        self.client.force_login(user)
+        s = self.client.session
+        s["current_tenant_id"] = str(self.tenant.id)
+        s.save()
 
 
 class FloorPlanCabinetTests(_CabinetOnPlan):
@@ -132,6 +149,19 @@ class FloorPlanCabinetTests(_CabinetOnPlan):
         self.assertEqual(tile["cabinet"], {
             "id": str(self.cab.id), "name": "K1", "outer_width_mm": 550,
             "outer_height_mm": 650, "outer_depth_mm": 200, "device_count": 1,
+            "holes": [],
+        })
+
+    def test_the_room_draws_its_cable_holes(self):
+        CabinetHole.objects.create(
+            cabinet=self.cab, label="H1", side="top", along_mm=100, across_mm=60, width_mm=40)
+        r = self.client.get(f"/api/floor-plans/{self.plan.id}/scene/")
+        (tile,) = [t for t in r.json()["tiles"] if t["id"] == str(self.tile.id)]
+        (hole,) = tile["cabinet"]["holes"]
+        hole.pop("id")
+        self.assertEqual(hole, {
+            "label": "H1", "side": "top", "shape": "round", "along_mm": 100.0,
+            "across_mm": 60.0, "width_mm": 40.0, "height_mm": None,
         })
 
 
@@ -164,22 +194,6 @@ class CabinetModelsTests(_CabinetOnPlan):
 
     def url(self, cab=None):
         return f"/api/cabinets/{(cab or self.cab).id}/models/"
-
-    def viewer(self, types):
-        from django.contrib.auth.models import User
-
-        from auth_api.models import ObjectPermission, UserProfile
-
-        user = User.objects.create_user("viewer", password="x")
-        UserProfile.objects.create(user=user).tenants.add(self.tenant)
-        perm = ObjectPermission.objects.create(
-            name="g", object_types=list(types), actions=["view"])
-        perm.users.add(user)
-        perm.tenants.add(self.tenant)
-        self.client.force_login(user)
-        s = self.client.session
-        s["current_tenant_id"] = str(self.tenant.id)
-        s.save()
 
     def test_a_device_with_a_model_carries_it_and_one_without_is_left_out(self):
         r = self.client.get(self.url())
@@ -217,3 +231,94 @@ class CabinetModelsTests(_CabinetOnPlan):
             tenant=self.other, site=self.other_rack.site, name="X1",
             inner_width_mm=500, inner_height_mm=600)
         self.assertEqual(self.client.get(self.url(theirs)).status_code, 404)
+
+
+class CabinetCablesTests(_CabinetOnPlan):
+    """``/api/cabinets/<id>/cables/``: what an opened cabinet draws between
+    its ports and its cable holes."""
+
+    def setUp(self):
+        super().setUp()
+        self.io = Device.objects.create(
+            tenant=self.tenant, name="io-1", site=self.site, device_type=self.plc_type,
+            cabinet=self.cab, din_rail=self.rail, din_offset_mm=100)
+        self.sw = Device.objects.create(
+            tenant=self.tenant, name="sw-1", site=self.site, rack=self.rack)
+        self.short = self.cable(self.plc, "eth1", self.io, "eth0", color="#22c55e",
+                                outer_diameter_mm=5)
+        self.out = self.cable(self.sw, "Gi1/0/1", self.plc, "eth0")
+
+    def cable(self, a, a_port, b, b_port, **kw):
+        cable = Cable.objects.create(tenant=self.tenant, **kw)
+        for end, device, name in (("A", a, a_port), ("B", b, b_port)):
+            CableTermination.objects.create(
+                cable=cable, end=end,
+                interface=Interface.objects.create(device=device, name=name))
+        return cable
+
+    def get(self, cab=None):
+        r = self.client.get(f"/api/cabinets/{(cab or self.cab).id}/cables/")
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    def test_the_cables_at_its_devices_with_both_ends(self):
+        self.cable(self.sw, "Gi1/0/2", self.sw, "Gi1/0/3")
+        body = self.get()
+        self.assertEqual([c["id"] for c in body["cables"]],
+                         [str(self.short.id), str(self.out.id)])
+        self.assertEqual(body["hidden_count"], 0)
+        short, out = body["cables"]
+        self.assertEqual((short["color"], short["outer_diameter_mm"]), ("#22c55e", 5.0))
+        self.assertEqual([e["inside"] for e in short["ends"]], [True, True])
+        self.assertEqual(
+            sorted(out["ends"], key=lambda e: e["end"]),
+            [{"end": "A", "inside": False, "device": str(self.sw.id),
+              "device_name": "sw-1", "port": "Gi1/0/1"},
+             {"end": "B", "inside": True, "device": str(self.plc.id),
+              "device_name": "plc-1", "port": "eth0"}])
+
+    def test_an_end_the_reader_may_not_view_has_no_names(self):
+        from auth_api.models import ObjectPermission
+
+        self.viewer(["cabinet", "cable"])
+        perm = ObjectPermission.objects.create(
+            name="d", object_types=["device"], actions=["view"],
+            constraints={"name": "plc-1"})
+        perm.users.add(self.reader)
+        perm.tenants.add(self.tenant)
+        out = self.get()["cables"][1]
+        far = next(e for e in out["ends"] if not e["inside"])
+        self.assertEqual(far, {"end": "A", "inside": False, "device": None,
+                               "device_name": "", "port": "", "hidden": True})
+
+    def test_cables_the_reader_may_not_view_are_only_counted(self):
+        self.viewer(["cabinet", "device"])
+        body = self.get()
+        self.assertEqual((body["cables"], body["hidden_count"]), ([], 2))
+
+    def test_another_tenants_cabinet_is_not_found(self):
+        theirs = Cabinet.objects.create(
+            tenant=self.other, site=self.other_rack.site, name="X1",
+            inner_width_mm=500, inner_height_mm=600)
+        r = self.client.get(f"/api/cabinets/{theirs.id}/cables/")
+        self.assertEqual(r.status_code, 404)
+
+    def test_an_empty_cabinet_has_none(self):
+        empty = Cabinet.objects.create(
+            tenant=self.tenant, site=self.site, name="K2",
+            inner_width_mm=500, inner_height_mm=600)
+        self.assertEqual(self.get(empty),
+                         {"cables": [], "hidden_count": 0, "model_ports": {}})
+
+    def test_more_cables_ask_the_database_no_more(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.get()
+        with CaptureQueriesContext(connection) as few:
+            self.get()
+        for i in range(6):
+            self.cable(self.plc, f"p{i}", self.io, f"q{i}")
+        with CaptureQueriesContext(connection) as many:
+            self.get()
+        self.assertEqual(len(many), len(few))
