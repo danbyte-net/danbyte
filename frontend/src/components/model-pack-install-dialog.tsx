@@ -5,8 +5,15 @@ import { Upload } from "lucide-react"
 import { toast } from "sonner"
 
 import { api, formatBytes } from "@/lib/api"
-import type { ModelPackDetail, ModelPackLimits } from "@/lib/api"
+import type {
+  ModelPack,
+  ModelPackDetail,
+  ModelPackLimits,
+  Paginated,
+} from "@/lib/api"
 import { apiErrorToast } from "@/lib/api-toast"
+import { DataTable } from "@/components/data-table"
+import { QueryError } from "@/components/query-error"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -19,7 +26,10 @@ import { FormCheckbox } from "@/components/forms/checkbox"
 import { FormText } from "@/components/forms/text"
 import { Loading } from "@/components/loading"
 import { SegmentedTabs } from "@/components/segmented-tabs"
-import { packLabel } from "@/components/columns/model-pack-columns"
+import {
+  buildModelPackColumns,
+  packLabel,
+} from "@/components/columns/model-pack-columns"
 import {
   BundleReport,
   InstallOutcomes,
@@ -256,6 +266,7 @@ export function ModelPackInstallDialog({
             )}
           </div>
         )}
+        {!p && open && <InstalledPacks onLeave={() => onOpenChange(false)} />}
 
         {p && busy && <Loading className="min-h-32" />}
         {p && busy && (
@@ -354,5 +365,62 @@ export function ModelPackInstallDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const INSTALLED_COLUMNS = buildModelPackColumns({
+  include: ["name", "version", "types", "installed_at"],
+})
+
+/** What is installed already, from the library, a file or a URL. */
+function InstalledPacks({ onLeave }: { onLeave: () => void }) {
+  const q = useQuery({
+    queryKey: ["model-packs", "installed"],
+    queryFn: () =>
+      api<Paginated<ModelPack>>(
+        "/api/model-packs/?status=installed&kind=pack&page_size=200"
+      ),
+  })
+  const rows = q.data?.results ?? []
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">
+          Installed{" "}
+          {q.data && (
+            <span className="num text-muted-foreground">{rows.length}</span>
+          )}
+        </h3>
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/device-library/browse" onClick={onLeave}>
+            Browse library
+          </Link>
+        </Button>
+      </div>
+      {q.isLoading ? (
+        <Loading className="min-h-32" />
+      ) : q.isError ? (
+        <QueryError error={q.error} />
+      ) : rows.length ? (
+        // A pack's name leads to its page: the dialog goes with it.
+        <div
+          className="max-h-80 overflow-y-auto"
+          onClick={(e) => {
+            if ((e.target as Element).closest("a")) onLeave()
+          }}
+        >
+          <DataTable
+            data={rows}
+            columns={INSTALLED_COLUMNS}
+            tableId="installed-packs"
+            flexColumn="name"
+            autoColumns={false}
+            unpaged
+          />
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">No packs yet.</p>
+      )}
+    </section>
   )
 }

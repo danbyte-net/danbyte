@@ -18,7 +18,7 @@ A power outlet shows the plug that matches the inlet at the other end of the cab
 
 The **Overview** has the facts and the part in 3D. **With cord** puts the cord in a transceiver, and **Cable** shows it in the color of each type of fibre.
 
-**Usage** lists every port that shows this part, and why:
+A cable manager's **Usage** lists the racks it is in. For the other parts, **Usage** lists every port that shows this part, and why:
 { #usage }
 
 | Source | Means |

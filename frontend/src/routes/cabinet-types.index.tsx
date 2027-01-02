@@ -11,6 +11,7 @@ import { buildCabinetTypeColumns } from "@/components/columns/cabinet-type-colum
 import { CabinetTypeDeleteDialog } from "@/components/cabinet-type-delete-dialog"
 import { EmptyState } from "@/components/empty-state"
 import { ListPageShell } from "@/components/list-page-shell"
+import { AddFromPack } from "@/components/add-from-pack"
 import { TableActions } from "@/components/table-actions"
 import { useMe } from "@/lib/use-me"
 import { useUrlSearch } from "@/lib/url-filters"
@@ -72,6 +73,7 @@ function CabinetTypesPage() {
       actions={
         <>
           <TableActions ioType="cabinettype" />
+          <AddFromPack />
         </>
       }
       query={query}

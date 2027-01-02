@@ -43,8 +43,21 @@ export function packLabel(p: Pick<ModelPack, "name" | "slug" | "filename">) {
   return p.name || p.slug || p.filename || "Pack"
 }
 
-export function buildModelPackColumns(): ColumnDef<ModelPack, unknown>[] {
-  return [
+export type ModelPackColumnId =
+  | "name"
+  | "bundle"
+  | "version"
+  | "license"
+  | "author"
+  | "types"
+  | "status"
+  | "installed_at"
+  | "installed_by"
+
+export function buildModelPackColumns({
+  include,
+}: { include?: ModelPackColumnId[] } = {}): ColumnDef<ModelPack, unknown>[] {
+  const all: ColumnDef<ModelPack, unknown>[] = [
     {
       id: "name",
       accessorFn: (p) => packLabel(p),
@@ -151,6 +164,9 @@ export function buildModelPackColumns(): ColumnDef<ModelPack, unknown>[] {
       meta: { label: "By" },
     },
   ]
+  return include
+    ? all.filter((c) => include.includes(c.id as ModelPackColumnId))
+    : all
 }
 
 const ACTION_VARIANT = {

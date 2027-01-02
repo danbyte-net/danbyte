@@ -10,6 +10,7 @@ import { DataTable } from "@/components/data-table"
 import { buildCabinetColumns } from "@/components/columns/cabinet-columns"
 import { CabinetDeleteDialog } from "@/components/cabinet-delete-dialog"
 import { ListPageShell } from "@/components/list-page-shell"
+import { AddFromPack } from "@/components/add-from-pack"
 import { TableActions } from "@/components/table-actions"
 import { useUrlTableFilters } from "@/components/table-filters"
 import { useMe } from "@/lib/use-me"
@@ -86,6 +87,7 @@ function CabinetsPage() {
       actions={
         <>
           <TableActions ioType="cabinet" />
+          <AddFromPack />
         </>
       }
       query={query}

@@ -59,6 +59,8 @@ const CABINET = {
   role: { id: "cr1", name: "Control", color: "#8b5cf6" },
   cabinet_type: null,
   status: { id: "st1", name: "Active", color: "#22c55e" },
+  ducts: [],
+  holes: [],
   rails: [R1, R2],
   description: "",
   document_count: 0,

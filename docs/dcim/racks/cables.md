@@ -34,6 +34,20 @@ The fill limit is the part of the space that cables may use. It is 40 % until yo
 
 You need *change* on rack pathways at the rack's site. On a rack type you also need *change* on rack types, and you can't be limited to some sites.
 
+### All cable managers {#cable-managers}
+
+**DCIM → Cables → Cable managers** lists the managers of all racks: the rack, where in it, the model, how many cables run through it and how full it is. Click one to open it. **Models** has the ones you can choose from. More come with [model packs](../model-packs.md).
+
+1. Press **Add cable manager** and pick the rack.
+2. Under **Made for this rack** are the side managers that belong to the rack's model. One press adds one.
+3. For another one, choose **Horizontal** or **Vertical** and a **Model**. You see the model in 3D. Drag to turn it.
+4. Click a free unit on the rack beside the form.
+5. Press **Add cable manager**.
+
+A cabinet has [wiring ducts](../cabinets.md#ducts) instead. Choose **In a cabinet**, pick it and press **Open the plate**.
+
+A manager that comes with the rack's model is in the list once someone adds it or cables run through it. One that a rack type has is listed once, with the rack type.
+
 ### On the drawing {#pathways-elevation}
 
 Point at an empty unit on the rack's [elevation](elevation.md) and choose **Cable manager** to add one there.

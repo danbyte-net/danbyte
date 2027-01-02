@@ -79,6 +79,8 @@ export interface PlateEditorProps extends PlateParts {
   sizes: CabinetSizes
   /** The devices on a cabinet's rails: a duct can't lie over them. */
   devices?: Device[]
+  /** The tab it opens on. */
+  startOn?: PartKind
 }
 
 export type PartKind = "rails" | "ducts" | "holes"
@@ -195,12 +197,13 @@ function PlateEditorDialog({
   title,
   sizes,
   devices = [],
+  startOn = "rails",
   ...saved
 }: PlateEditorProps) {
   const qc = useQueryClient()
   const width = sizes.inner_width_mm
   const height = sizes.inner_height_mm
-  const [tab, setTab] = useState<PartKind>("rails")
+  const [tab, setTab] = useState<PartKind>(startOn)
   const [selected, setSelected] = useState<string | null>(null)
   const [general, setGeneral] = useState<string[]>([])
   const sent = useRef<Partial<Record<PartKind, string[]>>>({})

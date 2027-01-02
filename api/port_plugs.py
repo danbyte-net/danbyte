@@ -1234,6 +1234,29 @@ def usage(acc, user, tenant) -> list[dict]:
     return out
 
 
+def rack_counts(user, tenant) -> dict[str, int]:
+    """``{type id: places}`` of the rack parts (a cable manager, a blanking
+    panel, a shelf) in the racks and rack types the reader may view."""
+    from django.db.models import Count, Q
+
+    from auth_api import rbac
+
+    from .models import Rack, RackPathway, RackType
+
+    def may(model, name):
+        return rbac.restrict_queryset(
+            model.objects.filter(tenant=tenant), user, tenant, name, "view").values("pk")
+
+    rows = rbac.restrict_queryset(
+        RackPathway.objects.filter(tenant=tenant, accessory_type__isnull=False),
+        user, tenant, "rackpathway", "view")
+    return {
+        str(pk): n for pk, n in rows.exclude(hidden=True)
+        .filter(Q(rack__in=may(Rack, "rack")) | Q(rack_type__in=may(RackType, "racktype")))
+        .order_by().values_list("accessory_type").annotate(n=Count("pk"))
+    }
+
+
 def usage_counts(user, tenant) -> dict[str, int]:
     """``{type id: ports and spare records that show or name it}`` - the
     ``usage`` row count of every type at once. Constant queries."""
