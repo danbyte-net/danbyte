@@ -127707,9 +127707,10 @@ components:
         mount_offset_mm:
           type: integer
           maximum: 32767
-          minimum: 0
+          minimum: -200
           nullable: true
-          description: Bottom of the side-mounted strip above the base plate.
+          description: Bottom of the side-mounted strip above the lower edge of the
+            lowest unit; negative when it starts below it.
         mount_span_u:
           type: integer
           maximum: 60
@@ -129460,9 +129461,10 @@ components:
         mount_offset_mm:
           type: integer
           maximum: 32767
-          minimum: 0
+          minimum: -200
           nullable: true
-          description: Bottom of the side-mounted strip above the base plate.
+          description: Bottom of the side-mounted strip above the lower edge of the
+            lowest unit; negative when it starts below it.
         mount_span_u:
           type: integer
           maximum: 60
@@ -158264,9 +158266,10 @@ components:
         mount_offset_mm:
           type: integer
           maximum: 32767
-          minimum: 0
+          minimum: -200
           nullable: true
-          description: Bottom of the side-mounted strip above the base plate.
+          description: Bottom of the side-mounted strip above the lower edge of the
+            lowest unit; negative when it starts below it.
         mount_span_u:
           type: integer
           maximum: 60
@@ -164885,7 +164888,7 @@ components:
         mount_offset_mm:
           type: integer
           maximum: 32767
-          minimum: 0
+          minimum: -200
           nullable: true
         mount_span_u:
           type: integer
@@ -175486,7 +175489,7 @@ components:
         mount_offset_mm:
           type: integer
           maximum: 32767
-          minimum: 0
+          minimum: -200
           nullable: true
         mount_span_u:
           type: integer
@@ -175545,7 +175548,7 @@ components:
         mount_offset_mm:
           type: integer
           maximum: 32767
-          minimum: 0
+          minimum: -200
           nullable: true
         mount_span_u:
           type: integer
