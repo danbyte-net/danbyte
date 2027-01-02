@@ -264,7 +264,10 @@ export function PlanInspector({
         />
       )
     )
-  const wall = walls.find((w) => w.id === selectedWallId)
+  // As it is set, not as it is drawn: blank fields stay blank.
+  const wall = structureLists(ed.structure).walls.find(
+    (w) => w.id === selectedWallId
+  )
   const source = wall?.source_area
     ? shapes.find((s) => s.id === wall.source_area && s.kind === "area")
     : undefined
@@ -283,6 +286,7 @@ export function PlanInspector({
         }
         cellMM={plan.cell_mm}
         ceilingMM={plan.ceiling_mm}
+        planMaterial={plan.wall_material ?? null}
         doorArmed={doorArmed || ed.tool === "door"}
         onArmDoor={() => setDoorArmed((v) => !v)}
         selectedDoor={

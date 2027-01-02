@@ -22,6 +22,9 @@ import {
 import { cn } from "@/lib/utils"
 
 import { isRaisedPolygon } from "./raised-floor-shape"
+import { MaterialSelect } from "@/components/material-select"
+import { materialColor } from "@/lib/building-materials"
+import type { BuildingMaterialRef } from "@/lib/api"
 import { WALL_DEFAULT_MM } from "./structure"
 
 /** A row's delete in the walls, trays and raised-floor lists. */
@@ -223,7 +226,9 @@ export function StructureRail({
             >
               <span
                 className="h-2.5 w-2.5 shrink-0 rounded-[3px]"
-                style={{ background: w.color || "#52525b" }}
+                style={{
+                  background: materialColor(w.color, w.material) ?? "#52525b",
+                }}
               />
               <span className="min-w-0 flex-1 truncate">
                 {w.label || "Wall"}
@@ -254,6 +259,7 @@ export function WallInspector({
   wall,
   cellMM,
   ceilingMM,
+  planMaterial = null,
   doorArmed,
   onArmDoor,
   selectedDoor = null,
@@ -267,6 +273,8 @@ export function WallInspector({
   wall: FloorPlanWall
   cellMM: number
   ceilingMM: number
+  /** What the plan's walls are made of unless they say otherwise. */
+  planMaterial?: BuildingMaterialRef | null
   doorArmed: boolean
   onArmDoor: () => void
   /** The door selected on the plan. */
@@ -339,6 +347,14 @@ export function WallInspector({
           Blank = full height (the plan's ceiling).
         </span>
       </label>
+      <MaterialSelect
+        label="Material"
+        value={wall.material ?? null}
+        onChange={(material) => onPatch({ material })}
+        noneLabel={
+          planMaterial ? `As the floor plan: ${planMaterial.name}` : "None"
+        }
+      />
       <label className="grid gap-1 text-xs">
         <span className="text-muted-foreground">Thickness (mm)</span>
         <Input
@@ -356,7 +372,9 @@ export function WallInspector({
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur()
           }}
-          placeholder={String(WALL_DEFAULT_MM)}
+          placeholder={String(
+            (wall.material ?? planMaterial)?.thickness_mm ?? WALL_DEFAULT_MM
+          )}
           className="h-8"
         />
       </label>

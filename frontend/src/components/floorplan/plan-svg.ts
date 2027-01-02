@@ -1,3 +1,5 @@
+import { materialColor } from "@/lib/building-materials"
+import { OUTLINE_PX } from "./wall-outline"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
@@ -1094,7 +1096,7 @@ function tileMarkup(
 
 function wallMarkup(wall: FloorPlanWall, cellMm: number): string {
   if (wall.points.length < 2) return ""
-  const color = wall.color || PAPER_INK
+  const color = materialColor(wall.color, wall.material) ?? PAPER_INK
   const px = Math.max(
     3.5,
     ((wall.thickness_mm ?? WALL_THICKNESS_M * 1000) * CELL) / cellMm
@@ -1102,18 +1104,22 @@ function wallMarkup(wall: FloorPlanWall, cellMm: number): string {
   const solids = wallSegmentsWithOpenings(wall.points, wall.openings, 1).filter(
     (b) => b.y0 === 0
   )
-  const parts = solids.map((b) =>
-    el("line", {
-      x1: b.x0 * CELL,
-      y1: b.z0 * CELL,
-      x2: b.x1 * CELL,
-      y2: b.z1 * CELL,
-      stroke: color,
-      "stroke-opacity": 0.85,
-      "stroke-width": px,
-      "stroke-linecap": "square",
-    })
-  )
+  const run = (stroke: string, width: number, opacity: number) =>
+    solids.map((b) =>
+      el("line", {
+        x1: b.x0 * CELL,
+        y1: b.z0 * CELL,
+        x2: b.x1 * CELL,
+        y2: b.z1 * CELL,
+        stroke,
+        "stroke-opacity": opacity,
+        "stroke-width": width,
+        "stroke-linecap": "square",
+      })
+    )
+  const parts = wall.material
+    ? [...run(PAPER_INK, px + OUTLINE_PX, 0.55), ...run(color, px, 1)]
+    : run(color, px, 0.85)
   for (const d of wallDoorSpans(wall.points, wall.openings)) {
     const x0 = d.x0 * CELL
     const y0 = d.z0 * CELL

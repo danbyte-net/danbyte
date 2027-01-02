@@ -1,3 +1,4 @@
+import { drawnWalls } from "@/lib/building-materials"
 import { useEffect, useMemo, useRef } from "react"
 import { useNavigate } from "@tanstack/react-router"
 
@@ -114,10 +115,11 @@ export function PlanView({ id }: { id: string }) {
   const edits = useTileEdits({ id, plan, ed })
   const structure = useStructureEdits({ id, plan, ed })
   const shapeEdits = useShapeEdits({ plan, ed })
-  const { walls, raised: areas } = useMemo(
+  const { walls: wallRows, raised: areas } = useMemo(
     () => structureLists(ed.structure),
     [ed.structure]
   )
+  const walls = useMemo(() => drawnWalls(wallRows, plan), [wallRows, plan])
 
   const shownTiles = useMemo(
     () => visibleTiles(ed.tiles, prefs.hidden),

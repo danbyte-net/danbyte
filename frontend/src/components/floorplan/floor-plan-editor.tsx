@@ -1,3 +1,4 @@
+import { drawnWalls } from "@/lib/building-materials"
 import { savedName } from "@/lib/change-set-request"
 import { useWhyWrite } from "@/components/change-sets/write-gate"
 import { useNavigate } from "@tanstack/react-router"
@@ -290,10 +291,15 @@ export function FloorPlanEditor({
   )
   // Walls, trays and raised floors as the draft holds them.
   const {
-    walls,
+    walls: wallRows,
     trays: draftTrays,
     raised: areas,
   } = useMemo(() => structureLists(ed.structure), [ed.structure])
+  // As they are drawn: with the material and thickness they get from the plan.
+  const walls = useMemo(
+    () => drawnWalls(wallRows, data.plan),
+    [wallRows, data.plan]
+  )
   // A tray's cables are written at once, outside the draft: shown as the
   // server has them, unless the draft changed them (a join).
   const trays = useMemo(() => {
@@ -518,13 +524,9 @@ export function FloorPlanEditor({
         : [],
     [plan, editing, overlaps, tiles, lockedIds]
   )
-  const draftWalls = useMemo(
-    () => structureLists(ed.structure).walls,
-    [ed.structure]
-  )
   const { lineUp, open: setLineUpRow } = useLineUp({
     tiles,
-    walls: draftWalls,
+    walls,
     plan,
     enabled: editing && !view3d && ed.mode === "layout",
     onApply: edits.applyPatches,
@@ -678,8 +680,8 @@ export function FloorPlanEditor({
   const [structure3d, setStructure3d] = useState<PickedStructure | null>(null)
   const [drafter] = useState(sceneDrafter)
   const draft3d = useCallback(
-    (saved: ScenePayload) => drafter(saved, tiles, ed.structure),
-    [drafter, tiles, ed.structure]
+    (saved: ScenePayload) => drafter(saved, tiles, ed.structure, walls),
+    [drafter, tiles, ed.structure, walls]
   )
   const selected3d =
     editing && view3d && selectedId
@@ -2024,11 +2026,7 @@ export function FloorPlanEditor({
                 editing ? (
                   <>
                     {lineUp && (
-                      <LineUpCard
-                        lineUp={lineUp}
-                        tiles={tiles}
-                        walls={draftWalls}
-                      />
+                      <LineUpCard lineUp={lineUp} tiles={tiles} walls={walls} />
                     )}
                     {structure.linkChoice &&
                       walls.some((w) =>

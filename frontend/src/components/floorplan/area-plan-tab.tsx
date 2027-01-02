@@ -1,3 +1,4 @@
+import { drawnWalls } from "@/lib/building-materials"
 import { useMemo, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
@@ -115,6 +116,10 @@ function RegionView({
     () => ({ ...floor, grid_width: crop.w, grid_height: crop.h }),
     [floor, crop.w, crop.h]
   )
+  const walls = useMemo(
+    () => drawnWalls(contents.walls, floor),
+    [contents, floor]
+  )
   const shapes = useMemo(
     () => shapesOf(contents.areas, contents.labels),
     [contents]
@@ -177,7 +182,7 @@ function RegionView({
           showGrid={false}
           armed={null}
           raisedFloors={contents.raised_floors}
-          walls={contents.walls}
+          walls={walls}
           trays={contents.trays}
           showTrays
           shapes={shapes}

@@ -1,3 +1,4 @@
+import { drawnWalls } from "@/lib/building-materials"
 import { useMemo, useState } from "react"
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -388,7 +389,7 @@ function PlacedFields({
     const patch = mountChange(on.tile, c, {
       plan: on.plan,
       trays: offered ? inside : on.contents.trays,
-      walls: on.contents.walls,
+      walls: drawnWalls(on.contents.walls, on.plan),
       tiles: on.contents.tiles,
     })
     if (patch === "blocked")

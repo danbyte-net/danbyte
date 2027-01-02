@@ -3,7 +3,10 @@
 import { wallSegmentsWithOpenings } from "@/components/floorplan3d/world"
 import type { FloorPlanWall } from "@/lib/api"
 
+import { materialColor } from "@/lib/building-materials"
+
 import { CELL } from "./canvas-geometry"
+import { OUTLINE_PX } from "./wall-outline"
 import { doorLeaf, pointAlong, wallThicknessMm } from "./structure"
 
 const px = (v: number) => v * CELL
@@ -55,9 +58,12 @@ export function WallShape({
   onDoorDown?: (index: number, e: React.PointerEvent) => void
 }) {
   if (wall.points.length < 2) return null
-  // Walls without a picked color follow the theme (the svg sets
-  // text-foreground), so structure reads on light and dark alike.
-  const color = wall.color || "currentColor"
+  // Walls without a picked color or a material follow the theme (the svg
+  // sets text-foreground), so structure reads on light and dark alike. One
+  // in its material's color gets an outline, for plaster on a light page.
+  const own = materialColor(wall.color, wall.material)
+  const color = own ?? "currentColor"
+  const outlined = !!wall.material
   const stroke = wallStrokePx(wall, cellMM)
   const openings = wall.openings
   // Height 1 is a placeholder: plan view only keeps the floor-touching spans.
@@ -85,6 +91,22 @@ export function WallShape({
           pointerEvents="none"
         />
       )}
+      {outlined &&
+        solids.map((b, i) => (
+          <line
+            key={`o${i}`}
+            data-part="wall-outline"
+            x1={px(b.x0)}
+            y1={px(b.z0)}
+            x2={px(b.x1)}
+            y2={px(b.z1)}
+            stroke="currentColor"
+            strokeOpacity={0.55}
+            strokeWidth={stroke + OUTLINE_PX}
+            strokeLinecap="square"
+            pointerEvents="none"
+          />
+        ))}
       {solids.map((b, i) => (
         <line
           key={`s${i}`}
@@ -93,7 +115,7 @@ export function WallShape({
           x2={px(b.x1)}
           y2={px(b.z1)}
           stroke={color}
-          strokeOpacity={0.85}
+          strokeOpacity={outlined ? 1 : 0.85}
           strokeWidth={stroke}
           strokeLinecap="square"
           pointerEvents="none"

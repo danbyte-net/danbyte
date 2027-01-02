@@ -1,3 +1,4 @@
+import { drawnWalls } from "@/lib/building-materials"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -107,6 +108,7 @@ function wallBody(w: WallRow, areaIds?: ReadonlySet<string>) {
     points: w.points,
     height_mm: w.height_mm,
     thickness_mm: w.thickness_mm ?? null,
+    material_id: w.material?.id ?? null,
     color: w.color,
     openings: w.openings,
     exterior: w.exterior ?? false,
@@ -409,7 +411,8 @@ export function useTileEdits({
       )
       // One whose mounting was picked on its form goes on the nearest tray,
       // or turns its front away from the wall.
-      const { trays, walls } = structureLists(draft.structure)
+      const { trays, walls: drafted } = structureLists(draft.structure)
+      const walls = drawnWalls(drafted, plan)
       placed.forEach((t, i) => {
         const mount = fresh[i].mount
         if (mount !== "tray" && mount !== "wall") return
@@ -515,7 +518,8 @@ export function useTileEdits({
   const setMounting = useCallback(
     (ids: readonly string[], change: Mounting) => {
       if (!plan) return
-      const { trays, walls } = structureLists(draft.structure)
+      const { trays, walls: rows } = structureLists(draft.structure)
+      const walls = drawnWalls(rows, plan)
       const patches = new Map<string, Partial<EditTile>>()
       let blocked = 0
       for (const tid of ids) {
