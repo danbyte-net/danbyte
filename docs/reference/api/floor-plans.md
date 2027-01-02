@@ -85,6 +85,7 @@ A floor plan is `/api/floor-plan-stacks/`. Its floors are `/api/floor-plans/`.
 | `POST /api/floor-plans/<id>/back-link/` | The back button of an area or label: `kind`, `id`, `on`, `target_id`, `text`. Needs *change* on both plans |
 | `PATCH /api/floor-plans/<id>/view-defaults/` | Changes some display settings and keeps the rest. `null` removes one. At most 64 KB in all |
 | `/api/floor-tile-types/`, `/api/area-types/` | The catalogs |
+| `/api/building-materials/` | What walls and ceilings are [made of](../../features/floor-plans/rooms.md#materials): `name`, `texture`, `color`, `thickness_mm` (5 to 5,000, or `null`). A wall takes `material_id`, a floor plan `wall_material_id`, `ceiling_material_id`, `ceiling_color` and `ceiling_thickness_mm` |
 
 ### Racks at their real size {#real-size}
 
@@ -294,6 +295,6 @@ so a script gets the tables, not the drawing.
 
 ## Object types in permissions
 
-`floorplan` (plans, floors and tiles), `floortiletype`, `floorplanarea`, `floorplanlabel`, `areatype`,
+`floorplan` (plans, floors and tiles), `floortiletype`, `floorplanarea`, `floorplanlabel`, `areatype`, `buildingmaterial`,
 `floorplanwall`, `floorplantray`, `floorplanraisedfloorarea` and `floorplancablepath`. Drawings and floor plans
-(`floorplanstack`) follow `floorplan`. A person with a site role can read area types but not change them.
+(`floorplanstack`) follow `floorplan`. A person with a site role can read area types and building materials but not change them.

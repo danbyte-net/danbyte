@@ -80,7 +80,9 @@ rooms share gets one wall.
 | Setting | Blank means |
 |---|---|
 | **Height (mm)** | The plan's ceiling height |
-| **Thickness (mm)** | 100 mm |
+| **Material** | The floor plan's **Wall material** |
+| **Thickness (mm)** | The material's thickness, else 100 mm |
+| **Color** | The material's color |
 | **Exterior wall** | Tick it on outer walls. They are copied to new floors and shape the building in 3D |
 
 Drag a wall, one of its points or a segment to change it. Double-click a segment to split the
@@ -91,6 +93,25 @@ wall. Join two walls whose ends touch with ++j++.
 Walls made from an area stay linked to it: move the room and its walls and doors follow, move a
 wall and the room follows. When that isn't possible, a card offers **Update walls** or **Update
 area**. **Unlink** ends it. When you delete the area, you are asked whether its walls go too.
+
+## Building materials {#materials}
+
+A building material says what a wall or a ceiling is made of. It gives it a texture, a color and a
+usual thickness. Change the list under **Organization → Building materials**. It starts with
+*Concrete*, *Brick*, *Drywall*, *Wood*, *Metal*, *Glass*, *Coated glass* and *Ceiling tiles*.
+
+| To set | Where |
+|---|---|
+| All walls of a plan | **Edit** the floor plan → **Wall material** |
+| One wall | Select the wall → **Material** |
+| The ceiling | **Edit** the floor plan → **Ceiling material**, **Ceiling color** and **Ceiling thickness (mm)** |
+
+The textures are *Plain*, *Concrete*, *Brick*, *Blocks*, *Drywall*, *Wood*, *Metal*, *Glass* and
+*Ceiling tiles*. You see them in 3D, and you can see through glass. The 2D plan shows the color
+and the thickness. The ceiling shows in 3D when **Display → Ceiling** is on.
+
+Walls and ceilings without a material look as they always did. When you delete a material, its
+walls get the floor plan's.
 
 ## Doors {#doors}
 
