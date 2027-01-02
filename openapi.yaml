@@ -29379,6 +29379,7 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/DhcpScopeWriteRequest'
+        required: true
       security:
       - apiToken: []
       - cookieAuth: []
@@ -131377,12 +131378,12 @@ components:
           type: string
         start_range:
           type: string
-          nullable: true
         end_range:
           type: string
-          nullable: true
       required:
+      - end_range
       - id
+      - start_range
     DhcpScopeWriteRequest:
       type: object
       description: |-
@@ -131408,11 +131409,9 @@ components:
           type: string
         start_range:
           type: string
-          nullable: true
           minLength: 1
         end_range:
           type: string
-          nullable: true
           minLength: 1
         subnet:
           type: string
@@ -131431,6 +131430,9 @@ components:
           writeOnly: true
           nullable: true
           description: VRF for subnet lookup/creation (ignored when prefix given)
+      required:
+      - end_range
+      - start_range
     DigestFrequencyEnum:
       enum:
       - daily
