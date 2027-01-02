@@ -1,6 +1,6 @@
 """The starter building materials, seeded per tenant (#648).
 
-A useful starting catalog (CLAUDE.md "deliberate seeds"): what most walls and
+A useful starting catalog (deliberate seeds in the contributor guide): what most walls and
 ceilings are made of, so a wall can get one on a fresh tenant. Every row can
 be renamed, changed or deleted. Migration 0341 seeds the tenants that existed
 when it ran; ``bootstrap`` and ``TenantViewSet.perform_create`` call
