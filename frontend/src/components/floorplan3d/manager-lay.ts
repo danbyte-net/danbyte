@@ -725,7 +725,7 @@ const LAST = 2
  * the plain way in front. Counted, not timed, so the same cables always lie the
  * same. */
 export const MOST_WORK = 48_000_000
-export const WORK_EACH = 1_500_000
+export const WORK_EACH = 2_500_000
 
 /** How often a cable in front may have to look for another place there. */
 const AGAIN = 3
@@ -814,12 +814,15 @@ interface LayInput {
 /** A finger manager: openings between fingers, and a lid over their tips. */
 const fingered = (m: LayManager) => m.slots.some((o) => o.wall > 0)
 
-/** The cables in groups that share a manager or a vertical way. */
+/** The cables in groups that share a manager. Sharing only a vertical way
+ * doesn't count: there is room in one, and the managers of a whole rack would
+ * be one search that runs out of work with nothing in its place. */
 function together<T extends { c: LayCable }>(list: readonly T[]): T[][] {
   const groups: { keys: Set<string>; list: T[] }[] = []
   for (const o of list) {
     const { a, b, up, through } = o.c.via
-    const keys = [a, b, up, through].filter((k) => k != null)
+    const at = [a, b, through].filter((k) => k != null)
+    const keys = at.length ? at : up ? [up] : []
     const own = { keys: new Set(keys), list: [] as T[] }
     for (const g of groups.filter((h) => keys.some((k) => h.keys.has(k)))) {
       for (const k of g.keys) own.keys.add(k)
@@ -2245,17 +2248,21 @@ export function layManagers(
     }
     const ways: Way[] = []
     if (!c.b) {
-      const one = function* (line: P3[], stiff: number): Generator<Part> {
-        const part = partOf(c, i, line)
-        if (!part) return
-        part.stiff = stiff
-        yield part
+      // All ways out of one place are one group, the softest first: as ways of
+      // their own they were thousands, and the search ran out of work.
+      const outs = function* (turn: Turn): Generator<Part> {
+        const all = tailed(c, v, turn).sort((p, q) => p.stiff - q.stiff)
+        for (const { line, stiff } of all) {
+          const part = partOf(c, i, line)
+          if (!part) continue
+          part.stiff = stiff
+          yield part
+        }
       }
-      for (const { turn, lead, about } of turnsOf(c.a, c.via.a))
-        tailed(c, v, turn).forEach(({ line, stiff }, k) => {
-          const way = { groups: [...lead, new Group(one(line, stiff))], about }
-          ways.push({ a: [way], b: null, about: about + 4 * k })
-        })
+      for (const { turn, lead, about } of turnsOf(c.a, c.via.a)) {
+        const way = { groups: [...lead, new Group(outs(turn))], about }
+        ways.push({ a: [way], b: null, about })
+      }
       return ways.sort((p, q) => p.about - q.about)
     }
     const ends = [
