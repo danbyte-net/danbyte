@@ -85,6 +85,21 @@ The **Look** card on a rack or a rack type says how the rack is drawn: the frame
 - **Kit** draws a real model of rack from a [model pack](../model-packs/format.md#rack-kits).
 - **Blanking fill** draws blanking panels in the empty units. They aren't devices and don't count as used. **Display → Blank panels** hides them for you.
 
+#### Move the posts {#move-the-posts}
+
+Many racks have posts that can be moved front to back. Two fields in **Look** say where they stand:
+
+| Field | |
+|---|---|
+| **Front rail (mm)** | From the front of the rack to the front posts |
+| **Rail depth (mm)** | From the front posts to the rear posts |
+
+Set them on the rack type, or on one rack that differs. Devices and the cable managers on the front posts move with them. When you move the front posts and **Rail depth** has a value, the rear posts
+move along.
+
+The rack type can have limits under **Movable posts**. Danbyte then refuses a place outside them, and any place where the posts would stand outside the rack. Racks you already have stay as they are
+until you change their posts.
+
 ## Export {#export}
 
 **Export** in the toolbar saves the rack as you see it, always on white.

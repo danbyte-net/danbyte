@@ -32,7 +32,8 @@ that one can't say.
 | Field | Values |
 |---|---|
 | `frame` | `cabinet`, `4-post`, `2-post`, `wall-cabinet` |
-| `rail_depth_mm` | 100–2,000 |
+| `rail_front_mm` | 0–1,000, from the front of the rack to the front rail |
+| `rail_depth_mm` | 100–2,000, from the front rail to the rear rail |
 | `front_door`, `rear_door` | `none`, `perforated`, `glass`, `solid`, `split-perforated`, `split-solid` |
 | `hinge` | `left`, `right` |
 | `top` | `vented`, `solid`, `fans`, `brush`, `none` |
@@ -40,6 +41,9 @@ that one can't say.
 | `colour` | `black`, `grey`, `white` or `#rrggbb` |
 | `side_panels`, `blanking_fill` | `true`, `false` |
 | `kit_id` | A rack kit |
+
+A rack type also has `rail_limits`: `{"front_min", "front_max", "depth_min", "depth_max"}` in mm, each optional. A rack or type whose posts would stand outside them, or outside the rack, answers 400
+on `rail_front_mm` or `rail_depth_mm`.
 
 ### Rack types from YAML
 

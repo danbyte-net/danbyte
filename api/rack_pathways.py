@@ -456,12 +456,14 @@ class Frame:
     inch) and its Look's rail depth."""
 
     def __init__(self, *, frame, kit, top, base, side_panels, start, units,
-                 width_mm, depth_mm, rail_width=19, rail_depth_mm=None, desc=False):
+                 width_mm, depth_mm, rail_width=19, rail_depth_mm=None, desc=False,
+                 rail_front_mm=None):
         self.frame, self.kit, self.top, self.base = frame, kit, top, base
         self.side_panels = side_panels
         self.start, self.units = start, units
         self.width_mm, self.depth_mm = width_mm, depth_mm
         self.rail_width, self.rail_depth_mm, self.desc = rail_width, rail_depth_mm, desc
+        self.rail_front_mm = rail_front_mm
 
     @property
     def top_unit(self) -> int:
@@ -479,6 +481,7 @@ class Frame:
                    side_panels=look["side_panels"], start=rack.starting_unit,
                    units=rack.u_height, width_mm=width, depth_mm=depth,
                    rail_width=rack.width or 19, rail_depth_mm=look.get("rail_depth_mm"),
+                   rail_front_mm=look.get("rail_front_mm"),
                    desc=bool(rack.desc_units))
 
     @classmethod
@@ -488,6 +491,7 @@ class Frame:
                    units=rt.u_height, width_mm=rt.outer_width_mm, depth_mm=rt.outer_depth_mm,
                    rail_width=getattr(rt, "width", 19) or 19,
                    rail_depth_mm=getattr(rt, "rail_depth_mm", None),
+                   rail_front_mm=getattr(rt, "rail_front_mm", None),
                    desc=bool(getattr(rt, "desc_units", False)))
 
 
@@ -674,20 +678,22 @@ class Room:
         self.base = float(fit["u1_mm"]) if fit else BASE_MM
         self.cap = float(fit["cap_mm"]) if fit else CAP_MM
         self.opening = OPENING_MM.get(fr.rail_width, 450.0)
+        own = fr.rail_front_mm
         if fit:
-            front = min(float(fit["rail_inset_mm"]), self.depth / 2)
+            kit_front = min(float(fit["rail_inset_mm"]), self.depth / 2)
+            front = kit_front if own is None else min(float(own), self.depth)
             if fr.frame == "2-post":
                 rear = front
             elif fr.rail_depth_mm:
                 rear = min(self.depth, front + float(fr.rail_depth_mm))
             else:
-                rear = self.depth - front
+                rear = max(front, self.depth - kit_front)
         elif fr.frame == "2-post":
-            front = rear = self.depth / 2
+            front = rear = self.depth / 2 if own is None else min(float(own), self.depth)
         else:
-            front = self.depth * RAIL_FRAC
+            front = self.depth * RAIL_FRAC if own is None else min(float(own), self.depth)
             rear = (min(self.depth, front + float(fr.rail_depth_mm)) if fr.rail_depth_mm
-                    else self.depth * (1 - RAIL_FRAC))
+                    else max(front, self.depth * (1 - RAIL_FRAC)))
         self.rail_front, self.rail_rear = front, rear
 
     @property
@@ -769,7 +775,10 @@ def _vertical_place(it: dict, room: Room, ref: dict) -> dict:
             if it["face"] == "rear":
                 y0 = room.depth - 30 - d_in - 2 * wall
             else:
+                # Screwed to the front posts: as far ahead of them as usual.
                 y0 = 30.0
+                if fr.rail_front_mm is not None:
+                    y0 += room.rail_front - room.depth * RAIL_FRAC
         y1 = y0 + d_in + 2 * wall
         if it["face"] == "full" and fr.frame != "2-post":
             y1 = max(y1, room.depth - 30)

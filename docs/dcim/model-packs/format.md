@@ -418,7 +418,12 @@ look:
   rear_door: split-perforated
 ```
 
-The values are in [Look](../../reference/api/racks.md#look).
+The values are in [Look](../../reference/api/racks.md#look). For posts that can be moved, add `rail_front_mm` and the limits you know:
+
+```yaml
+rail_front_mm: 80
+rail_limits: {front_min: 51, front_max: 800, depth_min: 190.5, depth_max: 914.9}
+```
 
 ## Rack kits {#rack-kits}
 

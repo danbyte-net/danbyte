@@ -699,35 +699,34 @@ export const RAIL_INSET_FRAC = 0.45
  * without a Look (an older cached scene) is the legacy cabinet. A rack
  * built from a kit has its front rail where the kit's posts stand
  * (`fit.rail_inset_mm` behind the front), a 2-post its only one there.
+ * Posts that were moved stand `rail_front_mm` behind the rack's front.
  */
 export function rackRailPlanesM(
   depthM: number,
   look:
-    | (Pick<SceneLook, "frame" | "rail_depth_mm"> & {
+    | (Pick<SceneLook, "frame" | "rail_depth_mm" | "rail_front_mm"> & {
         kit?: SceneLook["kit"]
       })
     | null
     | undefined
 ): { front: number; rear: number } {
+  const half = depthM / 2
   const fit = look?.kit?.fit
-  if (fit) {
-    const inset = Math.min(mm(fit.rail_inset_mm), depthM / 2)
-    const front = -depthM / 2 + inset
-    if (look.frame === "2-post") return { front, rear: front }
-    if (look.rail_depth_mm != null)
-      return {
-        front,
-        rear: Math.min(depthM / 2, front + mm(look.rail_depth_mm)),
-      }
-    return { front, rear: depthM / 2 - inset }
-  }
-  if (look?.frame === "2-post") return { front: 0, rear: 0 }
-  const front = -depthM * RAIL_INSET_FRAC
-  if (look?.rail_depth_mm != null) {
-    const rear = Math.min(depthM / 2, front + mm(look.rail_depth_mm))
-    return { front, rear }
-  }
-  return { front, rear: depthM * RAIL_INSET_FRAC }
+  const inset = fit
+    ? Math.min(mm(fit.rail_inset_mm), half)
+    : half - depthM * RAIL_INSET_FRAC
+  const own = look?.rail_front_mm
+  const twoPost = look?.frame === "2-post"
+  const front =
+    own != null
+      ? -half + Math.min(mm(own), depthM)
+      : twoPost && !fit
+        ? 0
+        : -half + inset
+  if (twoPost) return { front, rear: front }
+  if (look?.rail_depth_mm != null)
+    return { front, rear: Math.min(half, front + mm(look.rail_depth_mm)) }
+  return { front, rear: Math.max(front, half - inset) }
 }
 
 /**

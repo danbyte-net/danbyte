@@ -9278,7 +9278,7 @@ class RackKitMiniSerializer(serializers.ModelSerializer):
 
 #: The Look fields a rack type and a rack carry (api.rack_look), as the
 #: serializers list them.
-RACK_LOOK_FIELDS = ["frame", "rail_depth_mm", "front_door", "rear_door", "hinge",
+RACK_LOOK_FIELDS = ["frame", "rail_front_mm", "rail_depth_mm", "front_door", "rear_door", "hinge",
                     "side_panels", "top", "base", "colour", "kit", "kit_id",
                     "blanking_fill"]
 
@@ -9306,6 +9306,37 @@ class RackLookSerializerMixin(serializers.Serializer):
         except ValueError as exc:
             raise serializers.ValidationError(str(exc)) from exc
 
+    def check_posts(self, attrs):
+        """Where the posts stand, when this write moves them or changes what
+        they are measured by: a row saved before is left alone."""
+        from .rack_look import check_posts, kit_inset_mm
+
+        inst = self.instance
+        is_rack = self.Meta.model is Rack
+
+        def now(name):
+            return attrs[name] if name in attrs else getattr(inst, name, None)
+
+        moving = ("rail_front_mm", "rail_depth_mm", "rail_limits", "rack_type")
+        if not any(f in attrs and (inst is None or attrs[f] != getattr(inst, f, None))
+                   for f in moving):
+            return
+        if is_rack and now("rail_front_mm") is None and now("rail_depth_mm") is None:
+            return  # Both are the type's own.
+        rt = now("rack_type") if is_rack else None
+
+        def used(name):
+            v = now(name)
+            return v if v is not None or rt is None else getattr(rt, name, None)
+
+        errors = check_posts(
+            front=used("rail_front_mm"),
+            depth=None if used("frame") == "2-post" else used("rail_depth_mm"),
+            limits=getattr(rt, "rail_limits", None) if is_rack else now("rail_limits"),
+            outer_mm=used("outer_depth_mm"), inset_mm=kit_inset_mm(used("kit")))
+        if errors:
+            raise serializers.ValidationError(errors)
+
 
 class RackTypeMiniSerializer(NumIdModelSerializer):
     """Picker/embed shape. Carries the full dimension set so the rack form
@@ -9326,7 +9357,7 @@ class RackTypeMiniSerializer(NumIdModelSerializer):
                   "starting_unit", "desc_units", "outer_width_mm",
                   "outer_depth_mm", "max_weight", "max_weight_unit",
                   "max_power_w", "cooling_capability", "cooling_capacity_w",
-                  *(f for f in RACK_LOOK_FIELDS if f != "kit_id")]
+                  *(f for f in RACK_LOOK_FIELDS if f != "kit_id"), "rail_limits"]
 
 
 class RackTypeSerializer(RackLookSerializerMixin, TaggableSerializerMixin,
@@ -9348,6 +9379,19 @@ class RackTypeSerializer(RackLookSerializerMixin, TaggableSerializerMixin,
         v = getattr(obj, "rack_count_annotated", None)
         return v if v is not None else _visible_count(self, obj, "racks")
 
+    def validate_rail_limits(self, value):
+        from .rack_look import clean_rail_limits
+
+        try:
+            return clean_rail_limits(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        self.check_posts(attrs)
+        return attrs
+
     class Meta:
         model = RackType
         fields = ["id", "name", "manufacturer", "manufacturer_id",
@@ -9355,7 +9399,7 @@ class RackTypeSerializer(RackLookSerializerMixin, TaggableSerializerMixin,
                   "outer_width_mm", "outer_depth_mm",
                   "max_weight", "max_weight_unit", "max_power_w",
                   "cooling_capability", "cooling_capacity_w", "description",
-                  *RACK_LOOK_FIELDS,
+                  *RACK_LOOK_FIELDS, "rail_limits",
                   "accessories", "rack_count",
                   "tags", "tag_ids", "created_at", "updated_at"]
         read_only_fields = ["id", "accessories", "rack_count",
@@ -9401,8 +9445,8 @@ class RackSerializer(CustomFieldsSerializerMixin, RackLookSerializerMixin, Statu
     list_columns_exclude = (
         "power", "cooling", "max_weight_kg", "ports", "panel_ports", "look",
         # Overrides: null reads as blank but draws the type's (``look``).
-        "frame", "rail_depth_mm", "front_door", "rear_door", "hinge", "side_panels",
-        "top", "base", "colour", "kit", "blanking_fill",
+        "frame", "rail_front_mm", "rail_depth_mm", "front_door", "rear_door", "hinge",
+        "side_panels", "top", "base", "colour", "kit", "blanking_fill",
     )
     site = SiteRegionMiniSerializer(read_only=True)
     site_id = TenantScopedPrimaryKeyRelatedField(
@@ -9468,6 +9512,7 @@ class RackSerializer(CustomFieldsSerializerMixin, RackLookSerializerMixin, Statu
     def validate(self, attrs):
         attrs = super().validate(attrs)
         reconcile_room(attrs, self.instance, self.context.get("request"))
+        self.check_posts(attrs)
         # A rack's location must live in the rack's site.
         location = attrs.get("location", getattr(self.instance, "location", None))
         site = attrs.get("site", getattr(self.instance, "site", None))

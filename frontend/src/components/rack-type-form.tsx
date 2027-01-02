@@ -23,8 +23,14 @@ import {
   useFieldErrors,
 } from "@/components/forms"
 import { CoolingFields } from "@/components/cooling-fields"
-import { RackLookFields } from "@/components/rack-look-fields"
-import { LOOK_DEFAULTS, lookDraft, lookPayload } from "@/lib/rack-look"
+import { RackLookFields, RailLimitFields } from "@/components/rack-look-fields"
+import {
+  LOOK_DEFAULTS,
+  lookDraft,
+  lookPayload,
+  railLimitsDraft,
+  railLimitsPayload,
+} from "@/lib/rack-look"
 import { kwToWatts, wattsToKw } from "@/lib/rack-capacity"
 import { useSaveObject } from "@/lib/save-object"
 
@@ -88,6 +94,9 @@ export function RackTypeForm({
     rackType?.tags.map((t) => t.id) ?? []
   )
   const [look, setLook] = useState(() => lookDraft(rackType ?? LOOK_DEFAULTS))
+  const [limits, setLimits] = useState(() =>
+    railLimitsDraft(rackType?.rail_limits)
+  )
 
   useEffect(() => {
     if (!rackType) return
@@ -113,6 +122,7 @@ export function RackTypeForm({
     setDescription(rackType.description)
     setTagIds(rackType.tags.map((t) => t.id))
     setLook(lookDraft(rackType))
+    setLimits(railLimitsDraft(rackType.rail_limits))
     reset()
   }, [rackType, reset])
 
@@ -141,6 +151,7 @@ export function RackTypeForm({
         description: description.trim(),
         tag_ids: tagIds,
         ...lookPayload(look),
+        rail_limits: railLimitsPayload(limits),
       }
       return saveObject<RackType>({
         objectType: "api.racktype",
@@ -204,6 +215,12 @@ export function RackTypeForm({
             value={look}
             onChange={setLook}
             errors={fieldErrors}
+          />
+
+          <RailLimitFields
+            value={limits}
+            onChange={setLimits}
+            error={fieldErrors.rail_limits}
           />
 
           <FormSection title="Notes" card>

@@ -441,6 +441,94 @@ class LookTests(_Base):
                                 format="json")
         self.assertEqual(res.status_code, 400)
 
+    def _rack(self, **kw):
+        return Rack.objects.create(tenant=self.tenant, site=self.site, name="posts",
+                                   rack_type=self.rt, outer_depth_mm=1070, **kw)
+
+    def _patch(self, kind, obj, **body):
+        return self.client.patch(f"/api/{kind}/{obj.id}/", body, format="json")
+
+    def test_the_posts_of_a_rack_can_be_moved(self):
+        rack = self._rack()
+        res = self._patch("racks", rack, rail_front_mm=273, rail_depth_mm=700)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()["look"]["rail_front_mm"], 273)
+        self.assertNotIn("rail_front_mm", res.json()["look"]["inherited"])
+        res = self._patch("racks", rack, rail_front_mm=None)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertIsNone(res.json()["look"]["rail_front_mm"])
+
+    def test_posts_stay_inside_the_limits_of_the_type(self):
+        res = self._patch("rack-types", self.rt, rail_limits={
+            "front_min": 51, "front_max": 800, "depth_min": 190.5, "depth_max": 914.9})
+        self.assertEqual(res.status_code, 200, res.content)
+        rack = self._rack()
+        for body, field in (({"rail_front_mm": 50}, "rail_front_mm"),
+                            ({"rail_front_mm": 801, "rail_depth_mm": 200}, "rail_front_mm"),
+                            ({"rail_depth_mm": 190}, "rail_depth_mm"),
+                            ({"rail_depth_mm": 915}, "rail_depth_mm")):
+            with self.subTest(body=body):
+                res = self._patch("racks", rack, **body)
+                self.assertEqual(res.status_code, 400, res.content)
+                self.assertEqual(list(res.json()), [field])
+        self.assertIn("From 191 to 914 mm", str(res.json()))
+        self.assertEqual(self._patch("racks", rack, rail_front_mm=51,
+                                     rail_depth_mm=914).status_code, 200)
+
+    def test_posts_stay_inside_the_rack(self):
+        rack = self._rack()
+        res = self._patch("racks", rack, rail_front_mm=400)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("70 mm outside", str(res.json()["rail_depth_mm"]))
+        # A 2-post frame has no rear posts.
+        res = self._patch("racks", rack, rail_front_mm=400, frame="2-post")
+        self.assertEqual(res.status_code, 200, res.content)
+
+    def test_a_rack_outside_new_limits_can_still_be_edited(self):
+        rack = self._rack(rail_depth_mm=950)
+        self._patch("rack-types", self.rt, rail_limits={"depth_max": 800})
+        self.assertEqual(self._patch("racks", rack, name="renamed",
+                                     rail_depth_mm=950).status_code, 200)
+        self.assertEqual(self._patch("racks", rack, rail_depth_mm=940).status_code, 400)
+
+    def test_limits_that_are_wrong(self):
+        for bad in ([1], "x", {"front": 1}, {"front_min": "a"}, {"front_min": True},
+                    {"depth_min": 900, "depth_max": 200}, {"depth_max": 5000}):
+            with self.subTest(bad=bad):
+                res = self._patch("rack-types", self.rt, rail_limits=bad)
+                self.assertEqual(res.status_code, 400)
+                self.assertIn("rail_limits", res.json())
+        res = self._patch("rack-types", self.rt, rail_limits={"depth_max": 700})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("rail_depth_mm", res.json())
+
+    def test_front_managers_move_with_the_front_posts(self):
+        from .rack_pathways import Frame, Room, _vertical_place
+
+        kit = RackKit(name="K", model_3d="k.glb", parts={"post:segment": {"fit": {
+            "u1_mm": 60, "cap_mm": 50, "rail_inset_mm": 80}}})
+        geo = {"geo": {"x0": -330, "x1": -250, "cx": -290, "d0": 10, "d1": 90, "wall": 2},
+               "w": 750, "d": 1070}
+        item = {"side": "left", "face": "front", "subkind": "finger", "u_from": 1, "u_to": 42,
+                "inner_w_mm": 76, "inner_d_mm": 76}
+
+        def place(kit, ref, face="front", **kw):
+            fr = Frame(frame="cabinet", kit=kit, top="vented", base="plinth",
+                       side_panels=True, start=1, units=42, width_mm=750, depth_mm=1070, **kw)
+            room = Room(fr)
+            box = _vertical_place({**item, "face": face}, room, ref)
+            return room.rail_front, room.rail_rear, box["y0"], box["y1"]
+
+        self.assertEqual(place(kit, geo), (80, 990, 10, 90))
+        self.assertEqual(place(kit, geo, rail_front_mm=273, rail_depth_mm=700),
+                         (273, 973, 203, 283))
+        # Without a kit, by as much as the posts moved; the rear ones stay.
+        front, _, y0, _ = place(None, {})
+        moved = place(None, {}, rail_front_mm=273)
+        self.assertAlmostEqual(moved[2] - y0, 273 - front, delta=1)
+        self.assertEqual(place(None, {}, "rear")[2:],
+                         place(None, {}, "rear", rail_front_mm=273)[2:])
+
     def test_a_kit_of_another_tenant_is_refused(self):
         theirs = RackKit.objects.create(tenant=self.other, name="CABINET")
         res = self.client.patch(f"/api/rack-types/{self.rt.id}/", {"kit_id": str(theirs.id)},
@@ -479,6 +567,14 @@ class RackTypeYamlLookTests(_Base):
         self.assertTrue(rep["ok"], rep)
         rt = RackType.objects.get(name="AR3100")
         self.assertEqual((rt.frame, rt.rail_depth_mm), ("4-post", 760))
+
+    def test_movable_posts(self):
+        notes = []
+        got = read_look({"rail_front_mm": 80, "rail_limits": {"front_min": 51}}, notes)
+        self.assertEqual((got, notes),
+                         ({"rail_front_mm": 80, "rail_limits": {"front_min": 51}}, []))
+        got = read_look({"rail_front_mm": -4, "rail_limits": {"front": 51}}, notes)
+        self.assertEqual((got, len(notes)), ({}, 2))
 
     def test_look_block(self):
         notes = []

@@ -461,6 +461,7 @@ export function RackForm({
             value={look}
             onChange={setLook}
             inherit={chosenType}
+            railLimits={chosenType?.rail_limits}
             errors={fieldErrors}
           />
 

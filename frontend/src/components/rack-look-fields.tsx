@@ -11,8 +11,17 @@ import {
   TOP_OPTIONS,
   isEnclosed,
   lookLabel,
+  railRange,
 } from "@/lib/rack-look"
-import type { LookDraft, RackKitMini, RackLookFields } from "@/lib/rack-look"
+import type {
+  LookDraft,
+  RackKitMini,
+  RackLookFields,
+  RailLimits,
+  RailLimitsDraft,
+} from "@/lib/rack-look"
+import { PictureRows } from "@/components/cable-lay/picture-tip"
+import { POST_PICTURES } from "@/components/rack-post-pictures"
 import {
   FormCheckbox,
   FormColor,
@@ -46,12 +55,15 @@ export function RackLookFields({
   value,
   onChange,
   inherit,
+  railLimits,
   errors,
 }: {
   value: LookDraft
   onChange: (next: LookDraft) => void
   /** A rack's form: the Look its type (or the defaults) gives. */
   inherit?: Partial<RackLookFields> | null
+  /** How far the posts can be moved: the rack type's. */
+  railLimits?: RailLimits | null
   errors: Record<string, string | undefined>
 }) {
   const isRack = inherit !== undefined
@@ -85,7 +97,30 @@ export function RackLookFields({
           error={errors.frame}
         />
         <FormText
+          label="Front rail (mm)"
+          hint={railRange(railLimits, "front") ?? undefined}
+          info={
+            <PictureRows
+              rows={POST_PICTURES}
+              note="Seen from above, the front at the bottom. Left empty, the posts stand where the rack type or kit has them."
+            />
+          }
+          infoSide="right"
+          type="number"
+          min={0}
+          max={1000}
+          placeholder={
+            isRack && base.rail_front_mm != null
+              ? String(base.rail_front_mm)
+              : undefined
+          }
+          value={value.rail_front_mm}
+          onChange={(v) => set("rail_front_mm", v)}
+          error={errors.rail_front_mm}
+        />
+        <FormText
           label="Rail depth (mm)"
+          hint={railRange(railLimits, "depth") ?? undefined}
           type="number"
           min={100}
           max={2000}
@@ -223,6 +258,44 @@ export function RackLookFields({
   )
 }
 
+const LIMIT_FIELDS = [
+  { key: "front_min", label: "Front rail, nearest (mm)", min: 0, max: 1000 },
+  { key: "front_max", label: "Front rail, furthest (mm)", min: 0, max: 1000 },
+  { key: "depth_min", label: "Rail depth, least (mm)", min: 100, max: 2000 },
+  { key: "depth_max", label: "Rail depth, most (mm)", min: 100, max: 2000 },
+] as const
+
+/** How far a rack type's posts can be moved (docs/dcim/racks.md). */
+export function RailLimitFields({
+  value,
+  onChange,
+  error,
+}: {
+  value: RailLimitsDraft
+  onChange: (next: RailLimitsDraft) => void
+  error?: string
+}) {
+  return (
+    <FormSection title="Movable posts" card>
+      <div className="grid gap-3 @md:grid-cols-2">
+        {LIMIT_FIELDS.map((f) => (
+          <FormText
+            key={f.key}
+            label={f.label}
+            type="number"
+            min={f.min}
+            max={f.max}
+            step={0.1}
+            value={value[f.key]}
+            onChange={(v) => onChange({ ...value, [f.key]: v })}
+          />
+        ))}
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </FormSection>
+  )
+}
+
 /** The Look as detail-card rows. On a rack (`inherited` given) a value
  * from its type reads muted. Doors, hinge, panels and top only for
  * enclosed frames. */
@@ -232,6 +305,7 @@ export function lookKvRows(
 ): KvRow[] {
   const keys: [keyof RackLookFields, string][] = [
     ["frame", "Frame"],
+    ["rail_front_mm", "Front rail"],
     ["rail_depth_mm", "Rail depth"],
     ...(isEnclosed(look.frame)
       ? ([
@@ -261,5 +335,19 @@ export function lookKvRows(
           text
         ),
     }
+  })
+}
+
+/** How far the posts can be moved, as detail-card rows; none without limits. */
+export function railLimitRows(limits: RailLimits | null | undefined): KvRow[] {
+  return (["front", "depth"] as const).flatMap((end) => {
+    const value = railRange(limits, end)
+    if (!value) return []
+    return [
+      {
+        label: end === "front" ? "Front rail limits" : "Rail depth limits",
+        value,
+      },
+    ]
   })
 }

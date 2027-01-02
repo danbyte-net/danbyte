@@ -237,7 +237,7 @@ _GEO_BLANK = {
 
 #: A rack with no type and no Look of its own (api.rack_look.DEFAULTS).
 _LOOK_DEFAULT = {
-    "frame": "cabinet", "rail_depth_mm": None, "front_door": "perforated",
+    "frame": "cabinet", "rail_front_mm": None, "rail_depth_mm": None, "front_door": "perforated",
     "rear_door": "split-perforated", "hinge": "left", "side_panels": True,
     "top": "vented", "base": "plinth", "colour": "#1b1c1e", "kit": None,
     "blanking_fill": False, "blanks": [],

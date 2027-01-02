@@ -6,6 +6,9 @@ import {
   lookDraft,
   lookLabel,
   lookPayload,
+  railLimitsDraft,
+  railLimitsPayload,
+  railRange,
   resolveLook,
 } from "./rack-look"
 
@@ -37,7 +40,7 @@ describe("resolveLook", () => {
   it("draws a rack without a type from the defaults", () => {
     const look = resolveLook(null, null)
     expect(look.frame).toBe("cabinet")
-    expect(look.inherited).toHaveLength(11)
+    expect(look.inherited).toHaveLength(12)
   })
 })
 
@@ -72,5 +75,23 @@ describe("labels", () => {
     expect(lookLabel("blanking_fill", true)).toBe("Yes")
     expect(colourHex("white")).toBe("#f2f2f0")
     expect(colourHex("#123456")).toBe("#123456")
+  })
+})
+
+describe("rail limits", () => {
+  it("keeps only the limits that are filled in", () => {
+    const draft = railLimitsDraft({ front_min: 51, depth_max: 914.9 })
+    expect(draft.front_max).toBe("")
+    expect(railLimitsPayload(draft)).toEqual({
+      front_min: 51,
+      depth_max: 914.9,
+    })
+  })
+
+  it("says the range in one line", () => {
+    const l = { front_min: 51, front_max: 800, depth_max: 914.9 }
+    expect(railRange(l, "front")).toBe("51–800 mm")
+    expect(railRange(l, "depth")).toBe("up to 914.9 mm")
+    expect(railRange({}, "depth")).toBeNull()
   })
 })

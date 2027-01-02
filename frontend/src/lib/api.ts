@@ -23,6 +23,7 @@ import type {
   RackFrame,
   RackLookFields,
   RackLookOverrides,
+  RailLimits,
   ResolvedRackLook,
 } from "./rack-look"
 import type { FaceplateDoc } from "@/lib/faceplate-layout"
@@ -4049,6 +4050,8 @@ export interface RackTypeOption extends RackLookFields {
   cooling_capability: string
   /** Heat (W) the model's cooling removes; null = not recorded. */
   cooling_capacity_w: number | null
+  /** How far its posts can be moved (mm). */
+  rail_limits: RailLimits
 }
 
 export interface RackType extends RackTypeOption {
@@ -4062,6 +4065,7 @@ export interface RackType extends RackTypeOption {
 }
 
 export interface RackTypeWritePayload extends LookPayload {
+  rail_limits?: RailLimits
   name: string
   manufacturer_id?: string | null
   width?: RackWidth

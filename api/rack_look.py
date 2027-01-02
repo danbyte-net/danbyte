@@ -12,6 +12,7 @@ never count toward utilisation.
 """
 from __future__ import annotations
 
+import math
 import re
 
 FRAME_CHOICES = [("2-post", "2-post"), ("4-post", "4-post"),
@@ -31,16 +32,90 @@ COLOURS = {"black": "#1b1c1e", "grey": "#c9ccce", "white": "#f2f2f0"}
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 #: Every Look field, in the order forms and the API list them.
-LOOK_FIELDS = ("frame", "rail_depth_mm", "front_door", "rear_door", "hinge",
+LOOK_FIELDS = ("frame", "rail_front_mm", "rail_depth_mm", "front_door", "rear_door", "hinge",
                "side_panels", "top", "base", "colour", "kit", "blanking_fill")
 #: A rack with no type and no override of its own draws these.
-DEFAULTS = {"frame": "cabinet", "rail_depth_mm": None, "front_door": "perforated",
+DEFAULTS = {"frame": "cabinet", "rail_front_mm": None, "rail_depth_mm": None, "front_door": "perforated",
             "rear_door": "split-perforated", "hinge": "left", "side_panels": True,
             "top": "vented", "base": "plinth", "colour": "black", "kit": None,
             "blanking_fill": False}
 #: Frames with doors and side panels.
 ENCLOSED = ("cabinet", "wall-cabinet")
 RAIL_DEPTH_RANGE = (100, 2000)
+RAIL_FRONT_RANGE = (0, 1000)
+#: What ``RackType.rail_limits`` holds: how far its posts can be moved, mm.
+RAIL_LIMITS = {"front_min": RAIL_FRONT_RANGE, "front_max": RAIL_FRONT_RANGE,
+               "depth_min": RAIL_DEPTH_RANGE, "depth_max": RAIL_DEPTH_RANGE}
+#: The front posts of a rack whose kit does not say (rack_pathways.RAIL_FRAC).
+RAIL_FRONT_SHARE = 0.05
+
+
+def clean_rail_limits(raw) -> dict:
+    """``RackType.rail_limits`` as stored: only the limits that are given.
+    Raises ValueError otherwise."""
+    if raw in (None, ""):
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("A mapping of front_min, front_max, depth_min and depth_max.")
+    unknown = sorted(set(map(str, raw)) - set(RAIL_LIMITS))
+    if unknown:
+        raise ValueError(f"Not a limit Danbyte reads: {', '.join(unknown)}.")
+    out = {}
+    for key, (low, high) in RAIL_LIMITS.items():
+        v = raw.get(key)
+        if v in (None, ""):
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not low <= v <= high:
+            raise ValueError(f"{key} is a number from {low} to {high}.")
+        out[key] = int(v) if v == int(v) else round(float(v), 1)
+    for end in ("front", "depth"):
+        if out.get(f"{end}_min", 0) > out.get(f"{end}_max", math.inf):
+            raise ValueError(f"{end}_min is more than {end}_max.")
+    return out
+
+
+def kit_inset_mm(kit) -> float | None:
+    """How far a kit's own front rail stands behind its front, or None."""
+    parts = getattr(kit, "parts", None)
+    seg = parts.get("post:segment") if isinstance(parts, dict) else None
+    fit = seg.get("fit") if isinstance(seg, dict) else None
+    v = fit.get("rail_inset_mm") if isinstance(fit, dict) else None
+    return float(v) if isinstance(v, (int, float)) else None
+
+
+def _outside(value, limits: dict, end: str) -> str | None:
+    """Why ``value`` is no place for these posts, or None."""
+    low, high = limits.get(f"{end}_min"), limits.get(f"{end}_max")
+    if (low is None or value >= low) and (high is None or value <= high):
+        return None
+    low = None if low is None else math.ceil(low)
+    high = None if high is None else math.floor(high)
+    if low is None:
+        return f"At most {high:,} mm in this rack type."
+    if high is None:
+        return f"At least {low:,} mm in this rack type."
+    return f"From {low:,} to {high:,} mm in this rack type."
+
+
+def check_posts(*, front, depth, limits, outer_mm, inset_mm=None) -> dict:
+    """What is wrong with where the posts stand, by field. ``front`` is how
+    far the front posts are behind the rack's front, ``depth`` how far the
+    rear posts are behind them; None is the kit's or Danbyte's own place."""
+    errors = {}
+    limits = limits or {}
+    if front is not None and (bad := _outside(front, limits, "front")):
+        errors["rail_front_mm"] = bad
+    if depth is not None and (bad := _outside(depth, limits, "depth")):
+        errors["rail_depth_mm"] = bad
+    if errors or not outer_mm:
+        return errors
+    at = front if front is not None else (
+        inset_mm if inset_mm is not None else outer_mm * RAIL_FRONT_SHARE)
+    if at + (depth or 0) > outer_mm:
+        field = "rail_depth_mm" if depth is not None else "rail_front_mm"
+        errors[field] = (f"The rack is {outer_mm:,} mm deep: the posts would stand "
+                         f"{math.ceil(at + (depth or 0) - outer_mm):,} mm outside it.")
+    return errors
 
 
 def clean_colour(value) -> str:

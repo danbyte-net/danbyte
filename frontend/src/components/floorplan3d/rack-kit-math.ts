@@ -65,6 +65,9 @@ export interface KitFit {
 /** A rack's resolved Look as the scene carries it (api.scene_geo). */
 export interface SceneLook {
   frame: RackFrame
+  /** Front of the rack to the front rail; null is the kit's own place.
+   * Missing in an older cached scene. */
+  rail_front_mm?: number | null
   rail_depth_mm: number | null
   front_door: RackDoor
   rear_door: RackDoor

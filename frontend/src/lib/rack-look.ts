@@ -22,6 +22,8 @@ export interface RackKitMini {
 /** The Look fields as a rack type stores them. */
 export interface RackLookFields {
   frame: RackFrame
+  /** Front of the rack to the front rail; null is the kit's own place. */
+  rail_front_mm: number | null
   rail_depth_mm: number | null
   front_door: RackDoor
   rear_door: RackDoor
@@ -48,6 +50,7 @@ export interface ResolvedRackLook extends RackLookFields {
 
 export const LOOK_KEYS: (keyof RackLookFields)[] = [
   "frame",
+  "rail_front_mm",
   "rail_depth_mm",
   "front_door",
   "rear_door",
@@ -62,6 +65,7 @@ export const LOOK_KEYS: (keyof RackLookFields)[] = [
 
 export const LOOK_DEFAULTS: RackLookFields = {
   frame: "cabinet",
+  rail_front_mm: null,
   rail_depth_mm: null,
   front_door: "perforated",
   rear_door: "split-perforated",
@@ -168,6 +172,7 @@ export function lookLabel(key: keyof RackLookFields, value: unknown): string {
     case "side_panels":
     case "blanking_fill":
       return value === true ? "Yes" : "No"
+    case "rail_front_mm":
     case "rail_depth_mm":
       return `${String(value)} mm`
     case "colour": {
@@ -185,6 +190,7 @@ export function lookLabel(key: keyof RackLookFields, value: unknown): string {
  * inheriting; on a rack type only rail depth and kit may be blank). */
 export interface LookDraft {
   frame: string
+  rail_front_mm: string
   rail_depth_mm: string
   front_door: string
   rear_door: string
@@ -207,6 +213,7 @@ export function lookDraft(
   const s = (v: unknown) => (v === null || v === undefined ? "" : String(v))
   return {
     frame: s(src?.frame),
+    rail_front_mm: s(src?.rail_front_mm),
     rail_depth_mm: s(src?.rail_depth_mm),
     front_door: s(src?.front_door),
     rear_door: s(src?.rear_door),
@@ -222,6 +229,7 @@ export function lookDraft(
 
 export interface LookPayload {
   frame?: string | null
+  rail_front_mm?: number | null
   rail_depth_mm?: number | null
   front_door?: string | null
   rear_door?: string | null
@@ -240,6 +248,8 @@ export function lookPayload(d: LookDraft): LookPayload {
   const b = (v: string) => (v === "yes" ? true : v === "no" ? false : null)
   return {
     frame: s(d.frame),
+    rail_front_mm:
+      d.rail_front_mm.trim() === "" ? null : Number(d.rail_front_mm),
     rail_depth_mm:
       d.rail_depth_mm.trim() === "" ? null : Number(d.rail_depth_mm),
     front_door: s(d.front_door),
@@ -252,4 +262,52 @@ export function lookPayload(d: LookDraft): LookPayload {
     kit_id: s(d.kit_id),
     blanking_fill: b(d.blanking_fill),
   }
+}
+
+/** How far a rack type's posts can be moved (mm); a missing one is free. */
+export interface RailLimits {
+  front_min?: number
+  front_max?: number
+  depth_min?: number
+  depth_max?: number
+}
+
+export const RAIL_LIMIT_KEYS = [
+  "front_min",
+  "front_max",
+  "depth_min",
+  "depth_max",
+] as const
+
+export type RailLimitsDraft = Record<(typeof RAIL_LIMIT_KEYS)[number], string>
+
+export function railLimitsDraft(
+  limits: RailLimits | null | undefined
+): RailLimitsDraft {
+  const s = (v: number | undefined) => (v == null ? "" : String(v))
+  return {
+    front_min: s(limits?.front_min),
+    front_max: s(limits?.front_max),
+    depth_min: s(limits?.depth_min),
+    depth_max: s(limits?.depth_max),
+  }
+}
+
+export function railLimitsPayload(d: RailLimitsDraft): RailLimits {
+  const out: RailLimits = {}
+  for (const k of RAIL_LIMIT_KEYS) if (d[k].trim() !== "") out[k] = Number(d[k])
+  return out
+}
+
+/** "190.5–914.9 mm", "from 190.5 mm", "up to 914.9 mm", or null. */
+export function railRange(
+  limits: RailLimits | null | undefined,
+  end: "front" | "depth"
+): string | null {
+  const low = limits?.[`${end}_min`]
+  const high = limits?.[`${end}_max`]
+  if (low == null && high == null) return null
+  if (low == null) return `up to ${high} mm`
+  if (high == null) return `from ${low} mm`
+  return `${low}–${high} mm`
 }

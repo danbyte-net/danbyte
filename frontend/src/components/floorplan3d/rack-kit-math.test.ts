@@ -87,6 +87,20 @@ describe("railPlanesM", () => {
       rear: 0,
     })
   })
+
+  it("stands moved posts where the rack says", () => {
+    const at = (look: object) =>
+      railPlanesM(1, { frame: "cabinet", rail_depth_mm: null, ...look })
+    const moved = at({ rail_front_mm: 273, rail_depth_mm: 600 })
+    expect(moved.front).toBeCloseTo(-0.227)
+    expect(moved.rear).toBeCloseTo(0.373)
+    // Without a rail depth the rear posts stay.
+    expect(at({ rail_front_mm: 273 }).rear).toBeCloseTo(0.45)
+    expect(at({ rail_front_mm: 0 }).front).toBeCloseTo(-0.5)
+    const one = at({ frame: "2-post", rail_front_mm: 200 })
+    expect(one.front).toBeCloseTo(-0.3)
+    expect(one.rear).toBe(one.front)
+  })
 })
 
 describe("post segments", () => {
@@ -131,11 +145,13 @@ describe("post segments", () => {
       const mats = postSegmentMatrices(short, spots, 42)
       const corners = new Set<string>()
       for (let k = 0; k < 4; k++) {
-        const units = mats.slice(k * 42, k * 42 + 42).map((m) =>
-          short.clone().applyMatrix4(m)
-        )
+        const units = mats
+          .slice(k * 42, k * 42 + 42)
+          .map((m) => short.clone().applyMatrix4(m))
         const b = units[0]
-        corners.add(`${Math.sign(b.min.x + b.max.x)},${Math.sign(b.min.z + b.max.z)}`)
+        corners.add(
+          `${Math.sign(b.min.x + b.max.x)},${Math.sign(b.min.z + b.max.z)}`
+        )
         for (let u = 1; u < 42; u++)
           expect(units[u].min.y).toBeCloseTo(units[u - 1].max.y, 9)
         expect(units[41].max.y).toBeCloseTo(RACK_BASE_M + 42 * U, 9)

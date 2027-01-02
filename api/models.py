@@ -7606,6 +7606,11 @@ class Rack(NumIdMixin, TimestampedModel, CustomFieldsMixin, TaggableMixin):
     )
     # The Look (api.rack_look): null takes the rack type's.
     frame = models.CharField(max_length=16, choices=FRAME_CHOICES, null=True, blank=True)
+    rail_front_mm = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        validators=[MaxValueValidator(1000)],
+        help_text="Front of the rack to the front rail in millimetres.",
+    )
     rail_depth_mm = models.PositiveSmallIntegerField(
         null=True, blank=True,
         validators=[MinValueValidator(100), MaxValueValidator(2000)],
@@ -7711,10 +7716,19 @@ class RackType(NumIdMixin, TimestampedModel, TaggableMixin):
     # The Look (api.rack_look): what a rack of this model is drawn as.
     frame = models.CharField(max_length=16, choices=FRAME_CHOICES, default="cabinet",
                              db_default="cabinet")
+    rail_front_mm = models.PositiveSmallIntegerField(
+        null=True, blank=True,
+        validators=[MaxValueValidator(1000)],
+        help_text="Front of the rack to the front rail in millimetres (blank = the kit's).",
+    )
     rail_depth_mm = models.PositiveSmallIntegerField(
         null=True, blank=True,
         validators=[MinValueValidator(100), MaxValueValidator(2000)],
         help_text="Front to rear rail distance in millimetres (blank = derived).",
+    )
+    rail_limits = models.JSONField(
+        default=dict, blank=True, db_default=models.Value({}, models.JSONField()),
+        help_text="How far the rails can be moved: front_min, front_max, depth_min, depth_max.",
     )
     front_door = models.CharField(max_length=16, choices=DOOR_CHOICES,
                                   default="perforated", db_default="perforated")

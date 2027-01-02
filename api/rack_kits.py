@@ -36,8 +36,10 @@ from .rack_look import (
     DOOR_CHOICES,
     FRAME_CHOICES,
     HINGE_CHOICES,
+    RAIL_FRONT_RANGE,
     TOP_CHOICES,
     clean_colour,
+    clean_rail_limits,
 )
 
 KIT_DIR = "rack-kits/"
@@ -447,6 +449,19 @@ def read_look(data: dict, notes: list[str]) -> dict:
             notes.append(f"rail_depth_mm {depth!r} is not 100-2000 mm - dropped")
         else:
             out["rail_depth_mm"] = round(depth)
+    front = data.get("rail_front_mm")
+    if front not in (None, ""):
+        low, high = RAIL_FRONT_RANGE
+        if isinstance(front, bool) or not isinstance(front, (int, float)) or not (
+                low <= front <= high):
+            notes.append(f"rail_front_mm {front!r} is not {low}-{high} mm - dropped")
+        else:
+            out["rail_front_mm"] = round(front)
+    if data.get("rail_limits") is not None:
+        try:
+            out["rail_limits"] = clean_rail_limits(data["rail_limits"])
+        except ValueError as exc:
+            notes.append(f"rail_limits: {exc} - dropped")
     for key, choices in _LOOK_CHOICES.items():
         if key in look:
             v = str(look.pop(key) or "").strip().lower()
