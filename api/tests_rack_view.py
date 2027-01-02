@@ -342,6 +342,9 @@ class FloorPlanSceneParityTests(_PinnedScene):
                 "basemap": None,
                 "elevation_mm": None, "slab_mm": 300, "align_dx": 0.0,
                 "align_dy": 0.0, "align_rot": 0.0,
+                # What the ceiling is made of, added since.
+                "ceiling_material": None, "ceiling_color": "",
+                "ceiling_thickness_mm": None,
             },
             "tiles": [
                 {**tile, "id": str(self.rack_tile.id), "x": 2, "y": 3,
