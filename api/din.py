@@ -169,7 +169,8 @@ def diff_cabinet_from_type(cabinet) -> dict:
       survive, with the reason; *extra* = the cabinet's rails no template
       names. A sync never removes an extra and skips a blocked update.
 
-    * ``ducts`` - the same for its wiring ducts (``api.cabinet_ducts``).
+    * ``ducts`` and ``holes`` - the same for its wiring ducts and cable
+      holes (``api.cabinet_ducts``, ``api.cabinet_holes``).
 
     Empty when the cabinet has no type."""
     from .models import CABINET_SIZE_FIELDS
@@ -208,13 +209,16 @@ def diff_cabinet_from_type(cabinet) -> dict:
         out["sizes"] = sizes
     if add or update or blocked or extra:
         out["rails"] = {"add": add, "update": update, "blocked": blocked, "extra": extra}
-    from . import cabinet_ducts
+    from . import cabinet_ducts, cabinet_holes
 
     held = {b["label"] for b in blocked}
     rails = [{"id": r.id, **as_dict(r)} for r in have.values()]
     ducts = cabinet_ducts.diff_from_type(cabinet, _synced(rails, want.values(), held))
     if ducts:
         out["ducts"] = ducts
+    holes = cabinet_holes.diff_from_type(cabinet)
+    if holes:
+        out["holes"] = holes
     return out
 
 
@@ -235,13 +239,14 @@ def _synced(current: list[dict], templates, blocked, as_dict=as_dict) -> list[di
 
 def sync_cabinet_from_type(
     cabinet, *, sizes: bool = True, rails: bool = True, ducts: bool = True,
+    holes: bool = True,
 ) -> None:
-    """Copy the type's sizes and add or move the rails and wiring ducts its
-    templates name. Never removes one. Refused as a whole when the result
+    """Copy the type's sizes and add or move the rails, wiring ducts and
+    cable holes its templates name. Never removes one. Refused as a whole when the result
     would not fit; the caller holds the transaction."""
     from audit.bulk import log_rail_change
 
-    from . import cabinet_ducts
+    from . import cabinet_ducts, cabinet_holes
     from .models import CABINET_SIZE_FIELDS
 
     ct = cabinet.cabinet_type
@@ -276,6 +281,10 @@ def sync_cabinet_from_type(
     refuse(duct_result, cabinet_ducts.duct_errors(
         duct_result, width, height, cabinet.outer_depth_mm, rails=result,
         bodies=cabinet_ducts.bodies(cabinet, result)), "ducts")
+    hole_result = _synced(cabinet_holes.rows(cabinet.holes.all()),
+                          ct.hole_templates.all() if holes else (), (), cabinet_holes.as_dict)
+    refuse(hole_result, cabinet_holes.hole_errors(
+        hole_result, {f: getattr(cabinet, f) for f in CABINET_SIZE_FIELDS}), "holes")
     if sizes:
         cabinet.save()
     if rails:
@@ -284,6 +293,8 @@ def sync_cabinet_from_type(
         log_rail_change(cabinet, old, summaries(cabinet.rails.all()))
     if ducts:
         cabinet_ducts.save(cabinet, "ducts", duct_result)
+    if holes:
+        cabinet_holes.save(cabinet, "holes", hole_result)
 
 
 # ── devices on rails ─────────────────────────────────────────────────────────

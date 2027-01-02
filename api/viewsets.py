@@ -9333,7 +9333,7 @@ class CabinetTypeViewSet(TenantScopedViewSet):
     """Enclosure models - the plate and box sizes a new cabinet copies."""
 
     queryset = CabinetType.objects.select_related("manufacturer").prefetch_related(
-        TAGS, "rail_templates", "duct_templates"
+        TAGS, "rail_templates", "duct_templates", "hole_templates"
     ).order_by(NATURAL_NAME)
     serializer_class = CabinetTypeSerializer
     pagination_class = StandardPagination
@@ -9441,7 +9441,7 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
                 "site", "site__region", "location", "room", "role", "status",
                 "cabinet_type__manufacturer",
             )
-            .prefetch_related(TAGS, "rails", "ducts")
+            .prefetch_related(TAGS, "rails", "ducts", "holes")
             .annotate(document_n=Coalesce(Subquery(documents), 0),
                       device_n=_visible_n(self, "devices"))
         )
@@ -9538,9 +9538,9 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
         """Re-align this cabinet with its type - the twin of the rack action.
 
         ``apply`` false (default) answers the difference only; true copies the
-        type's sizes and adds or moves the rails and wiring ducts its templates
-        name (``sizes``, ``rails`` and ``ducts``, all true by default, narrow
-        it). Never removes one: an extra rail is somebody's real rail. Refused as a whole when the
+        type's sizes and adds or moves the rails, wiring ducts and cable holes its
+        templates name (``sizes``, ``rails``, ``ducts`` and ``holes``, all
+        true by default, narrow it). Never removes one: an extra rail is somebody's real rail. Refused as a whole when the
         result would not fit the plate."""
         from auth_api import rbac
 
@@ -9561,6 +9561,7 @@ class CabinetViewSet(ImageAttachmentMixin, TenantScopedViewSet):
                 sizes=bool(request.data.get("sizes", True)),
                 rails=bool(request.data.get("rails", True)),
                 ducts=bool(request.data.get("ducts", True)),
+                holes=bool(request.data.get("holes", True)),
             )
         return Response({"applied": True, "diff": din.diff_cabinet_from_type(cabinet)})
 

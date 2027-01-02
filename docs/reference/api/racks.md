@@ -94,9 +94,9 @@ value that isn't right is left out and reported. The outer height and the rack's
 
 | Call | What it does |
 |---|---|
-| `/api/cabinets/`, `/api/cabinet-types/`, `/api/cabinet-roles/` | Cabinets with their `rails` and `ducts`, and types with `rail_templates` and `duct_templates` |
+| `/api/cabinets/`, `/api/cabinet-types/`, `/api/cabinet-roles/` | Cabinets with their `rails`, `ducts` and `holes`, and types with `rail_templates`, `duct_templates` and `hole_templates` |
 | `POST /api/cabinets/<id>/arrange/` | `{"placements": [{"device_id", "din_rail_id", "din_offset_mm"}]}`, at most 500. All or none |
-| `POST /api/cabinets/<id>/sync-from-type/` | Without `apply` it only says what differs. `sizes`, `rails` and `ducts` limit it |
+| `POST /api/cabinets/<id>/sync-from-type/` | Without `apply` it only says what differs. `sizes`, `rails`, `ducts` and `holes` limit it |
 | `GET /api/cabinets/<id>/models/` | The 3D models of its devices |
 | `POST /api/cabinets/<id>/export/pdf/` | One sheet, as for a rack. A4 landscape by default |
 
@@ -105,6 +105,10 @@ value that isn't right is left out and reported. The outer height and the rack's
 - `ducts` are the wiring ducts, written the same way. Each is `{"id", "label", "orientation", "x_mm", "y_mm", "length_mm", "width_mm", "depth_mm", "slotted", "lid"}`. `x_mm` and `y_mm` are the top left corner of the duct.
   `orientation` is `horizontal` or `vertical`; the length goes along it and the width across it. A new duct without them is horizontal, 40 mm wide, 60 mm deep, slotted and with a lid.
 - A duct can't lie over a rail, over a device on a rail, or over another duct in the same direction. Two ducts can cross.
+- `holes` are the cable holes, written the same way. Each is `{"id", "label", "side", "shape", "along_mm", "across_mm", "width_mm", "height_mm"}`. `side` is `top`, `bottom`, `left`, `right` or `rear`, seen from the front.
+  `along_mm` is the middle of the hole from the left, or from the top on `left` and `right`. `across_mm` is its distance from the back of the cabinet, or from the top on `rear`.
+  `shape` is `round`, with its diameter in `width_mm`, or `rectangular`, with `width_mm` along the side and `height_mm` across it.
+- A hole must be inside its side. Two in one side can't overlap. Without an outer size the size of the plate counts.
 - The plate is `inner_width_mm` and `inner_height_mm`, and the box `outer_width_mm`, `outer_height_mm` and `outer_depth_mm`.
 - A device takes `cabinet_id`, `din_rail_id` and `din_offset_mm`, from the left end of the rail. Without an offset it gets the first gap.
 - A type or role that is in use answers 409.
