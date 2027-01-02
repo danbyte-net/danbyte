@@ -510,7 +510,10 @@ export function PathwayEditor({
   }
   const pickModel = (id: string | null) => {
     setAccessory(id)
-    const h = managers.data?.results.find((a) => a.id === id)?.u_height
+    const picked = managers.data?.results.find((a) => a.id === id)
+    const h = picked?.u_height
+    const type = SUBKINDS[kind].find((s) => s === picked?.pathway?.kind)
+    if (type) set("subkind")(type)
     if (kind === "horizontal" && h && from) place(from, h)
   }
 
@@ -597,6 +600,20 @@ export function PathwayEditor({
           error={fieldErrors.name}
         />
       </FormRow>
+      {(kind === "vertical" || kind === "horizontal") && (
+        <FormCombobox
+          label="Model"
+          value={accessory}
+          onChange={pickModel}
+          noneLabel="None"
+          placeholder="No model"
+          searchPlaceholder="Search cable managers…"
+          emptyText="No cable managers"
+          options={managerOptions}
+          error={fieldErrors.accessory_type_id}
+        />
+      )}
+      {!compact && model?.model_url && <RackPartPreview part={model} />}
       <FormRow>
         {SUBKINDS[kind].length > 0 && (
           <FormSelect
@@ -772,20 +789,6 @@ export function PathwayEditor({
           error={fieldErrors.lid}
         />
       )}
-      {(kind === "vertical" || kind === "horizontal") && (
-        <FormCombobox
-          label="Model"
-          value={accessory}
-          onChange={pickModel}
-          noneLabel="None"
-          placeholder="No model"
-          searchPlaceholder="Search cable managers…"
-          emptyText="No cable managers"
-          options={managerOptions}
-          error={fieldErrors.accessory_type_id}
-        />
-      )}
-      {!compact && model?.model_url && <RackPartPreview part={model} />}
       {kind === "horizontal" && owner.rackId && (
         <FormCombobox
           label="Device"
@@ -821,11 +824,11 @@ export function PathwayEditor({
               ? "Add cable manager"
               : "Add pathway"
         }
-        // In a panel the buttons stay in sight while its body scrolls.
+        // The buttons stay in sight while the panel or the dialog scrolls.
         className={
           compact
             ? "sticky -bottom-3 -mx-3 mt-0 border-t border-border bg-background px-3 py-2"
-            : undefined
+            : "sticky -bottom-6 z-10 -mx-6 mt-0 bg-popover px-6 py-3"
         }
       />
     </form>
