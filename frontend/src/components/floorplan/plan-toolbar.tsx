@@ -41,11 +41,26 @@ import { PlanSearch } from "./tile-search"
 import type { EditorMode } from "./use-plan-edit-state"
 import type { PlanViewPrefs } from "./use-plan-view-prefs"
 
-/** Second-bar controls that move into More once the bar is narrower than
- * 52rem - never at 1280px with the app sidebar open, only on a narrower
- * window - so nothing on the bar is ever clipped or scrolled out of sight. */
-const WIDE_ONLY = "hidden @min-[52rem]:inline-flex"
-const NARROW_ONLY = "@min-[52rem]:hidden"
+/** Second-bar controls that move into More once the bar is too narrow for
+ * all of them, so none is clipped or scrolled out of sight. While a plan is
+ * edited the bar holds more, so they move sooner, and the panels' switches
+ * follow them. */
+const VIEWING = {
+  wide: "hidden @min-[52rem]:inline-flex",
+  narrow: "@min-[52rem]:hidden",
+  panel: "",
+}
+const EDITING = {
+  wide: "hidden @min-[86rem]:inline-flex",
+  narrow: "@min-[86rem]:hidden",
+  panel: "hidden @min-[64rem]:inline-flex",
+}
+/** With the Racks or Drawing switch on it too. */
+const EDITING_MORE = {
+  wide: "hidden @min-[96rem]:inline-flex",
+  narrow: "@min-[96rem]:hidden",
+  panel: "hidden @min-[74rem]:inline-flex",
+}
 
 /** The editor's second bar: find and view on the left, the panel, display
  * and file actions on the right - the topology map's split. */
@@ -120,56 +135,72 @@ export function PlanToolbar({
   onSave: () => void
 }) {
   const { colorBy, showRacks, showObjects, setViewPref } = prefs
+  const racksSwitch = colorBy !== "type" && hasRacks
+  const drawingSwitch = !!plan.drawing && !view3d
+  const at = !canEdit
+    ? VIEWING
+    : racksSwitch || drawingSwitch
+      ? EDITING_MORE
+      : EDITING
   const cablesShown = view3d ? prefs.show3dCables : prefs.showCableLinks
   return (
     // A container, so the overflow into More follows the bar's own width
     // (the app sidebar open or not) rather than the window's.
     <div className="@container flex h-10 shrink-0 items-center gap-2 border-b border-border px-4 lg:px-6">
-      {placeSlot}
-      {mode === "layout" && (
-        <PlanSearch
-          searchIn={searchIn}
-          value={search}
-          onChange={onSearchChange}
-          onPick={onPickHit}
-        />
-      )}
-      {filterSlot}
-      <BarIconButton label="Fit to view" onClick={onFit}>
-        <Maximize />
-      </BarIconButton>
-      <BarToggle
-        pressed={showGrid}
-        className={WIDE_ONLY}
-        onClick={() => onShowGridChange(!showGrid)}
-      >
-        <Grid3x3 /> Grid
-      </BarToggle>
-      <BarTip tip={cablesShown ? "Hide cables" : "Show cables"} shortcut="K">
+      {/* What gives way when even that is not enough: never Save. */}
+      <div className="flex min-w-0 items-center gap-2 overflow-x-clip">
+        {placeSlot}
+        {mode === "layout" && (
+          <PlanSearch
+            searchIn={searchIn}
+            value={search}
+            onChange={onSearchChange}
+            onPick={onPickHit}
+          />
+        )}
+        {filterSlot}
+        <BarIconButton label="Fit to view" onClick={onFit}>
+          <Maximize />
+        </BarIconButton>
         <BarToggle
-          pressed={cablesShown}
-          className={WIDE_ONLY}
-          onClick={() => prefs.toggleCables(view3d)}
+          pressed={showGrid}
+          className={at.wide}
+          onClick={() => onShowGridChange(!showGrid)}
         >
-          <Cable /> Cables
+          <Grid3x3 /> Grid
         </BarToggle>
-      </BarTip>
-      <div className="ml-auto flex items-center gap-2">
-        {colorBy !== "type" && hasRacks && (
+        <BarTip tip={cablesShown ? "Hide cables" : "Show cables"} shortcut="K">
+          <BarToggle
+            pressed={cablesShown}
+            className={at.wide}
+            onClick={() => prefs.toggleCables(view3d)}
+          >
+            <Cable /> Cables
+          </BarToggle>
+        </BarTip>
+      </div>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {racksSwitch && (
           <BarToggle
             pressed={showRacks}
+            className={at.panel}
             onClick={() => setViewPref("show_racks", !showRacks)}
           >
             <PanelBottom /> Racks
           </BarToggle>
         )}
-        {plan.drawing && !view3d && (
-          <BarToggle pressed={drawingOpen} onClick={onToggleDrawing}>
+        {drawingSwitch && (
+          <BarToggle
+            pressed={drawingOpen}
+            className={at.panel}
+            onClick={onToggleDrawing}
+          >
             <Layers /> Drawing
           </BarToggle>
         )}
         <BarToggle
           pressed={showObjects}
+          className={at.panel}
           onClick={() => setViewPref("show_objects", !showObjects)}
         >
           <PanelRight /> Objects
@@ -178,7 +209,7 @@ export function PlanToolbar({
         {canEdit && backgroundControls && (
           <Popover>
             <PopoverTrigger asChild>
-              <BarMenuTrigger className={WIDE_ONLY}>
+              <BarMenuTrigger className={at.wide}>
                 <ImageIcon /> Background
               </BarMenuTrigger>
             </PopoverTrigger>
@@ -191,7 +222,7 @@ export function PlanToolbar({
         {canEdit && (
           <BarIconButton
             label="Plan settings"
-            className={WIDE_ONLY}
+            className={at.wide}
             onClick={onOpenSettings}
           >
             <Settings2 />
@@ -203,7 +234,7 @@ export function PlanToolbar({
           <DropdownMenuTrigger asChild>
             <BarMenuTrigger
               className={
-                onDocumentRoutes || onUpdateStale ? undefined : NARROW_ONLY
+                onDocumentRoutes || onUpdateStale ? undefined : at.narrow
               }
             >
               <Ellipsis /> More
@@ -222,6 +253,30 @@ export function PlanToolbar({
             >
               Cables
             </DropdownMenuCheckboxItem>
+            {canEdit && racksSwitch && (
+              <DropdownMenuCheckboxItem
+                checked={showRacks}
+                onCheckedChange={(v) => setViewPref("show_racks", v)}
+              >
+                Racks
+              </DropdownMenuCheckboxItem>
+            )}
+            {canEdit && drawingSwitch && (
+              <DropdownMenuCheckboxItem
+                checked={drawingOpen}
+                onCheckedChange={onToggleDrawing}
+              >
+                Drawing
+              </DropdownMenuCheckboxItem>
+            )}
+            {canEdit && (
+              <DropdownMenuCheckboxItem
+                checked={showObjects}
+                onCheckedChange={(v) => setViewPref("show_objects", v)}
+              >
+                Objects
+              </DropdownMenuCheckboxItem>
+            )}
             {canEdit && <DropdownMenuSeparator />}
             {canEdit && backgroundControls && (
               <DropdownMenuItem onSelect={onOpenBackground}>
