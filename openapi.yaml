@@ -7410,6 +7410,289 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/building-materials/:
+    get:
+      operationId: building_materials_list
+      description: |-
+        Building materials (#648) - what walls and ceilings are made of, with
+        a texture, a colour and a usual thickness. Starts with a few per tenant.
+        Deleting one leaves its walls in place with the plan's material.
+      parameters:
+      - name: count
+        required: false
+        in: query
+        description: 'With `cursor`: `true` also counts every matching row.'
+        schema:
+          type: boolean
+      - name: cursor
+        required: false
+        in: query
+        description: Read the list in order of id, unmoved by rows added or deleted
+          meanwhile. Empty for the first page, then follow `next`.
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - building-materials
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBuildingMaterialList'
+          description: ''
+    post:
+      operationId: building_materials_create
+      description: |-
+        Building materials (#648) - what walls and ceilings are made of, with
+        a texture, a colour and a usual thickness. Starts with a few per tenant.
+        Deleting one leaves its walls in place with the plan's material.
+      tags:
+      - building-materials
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
+  /api/building-materials/{id}/:
+    get:
+      operationId: building_materials_retrieve
+      description: |-
+        With ``local_elsewhere`` when the row names catalog entries local to
+        another site: ``{"role_id": {id, name, site}}`` (api.local_use).
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this building material.
+        required: true
+      tags:
+      - building-materials
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
+    put:
+      operationId: building_materials_update
+      description: |-
+        Building materials (#648) - what walls and ceilings are made of, with
+        a texture, a colour and a usual thickness. Starts with a few per tenant.
+        Deleting one leaves its walls in place with the plan's material.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this building material.
+        required: true
+      tags:
+      - building-materials
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
+    patch:
+      operationId: building_materials_partial_update
+      description: |-
+        Building materials (#648) - what walls and ceilings are made of, with
+        a texture, a colour and a usual thickness. Starts with a few per tenant.
+        Deleting one leaves its walls in place with the plan's material.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this building material.
+        required: true
+      tags:
+      - building-materials
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBuildingMaterialRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBuildingMaterialRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBuildingMaterialRequest'
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
+    delete:
+      operationId: building_materials_destroy
+      description: |-
+        A single delete refuses what the bulk delete keeps, with the
+        same reason: 409 ``{"detail": "In use: 2 BGP sessions."}``.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this building material.
+        required: true
+      tags:
+      - building-materials
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/building-materials/bulk-delete/:
+    post:
+      operationId: building_materials_bulk_delete_create
+      description: |-
+        Building materials (#648) - what walls and ceilings are made of, with
+        a texture, a colour and a usual thickness. Starts with a few per tenant.
+        Deleting one leaves its walls in place with the plan's material.
+      tags:
+      - building-materials
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
+  /api/building-materials/bulk-edit-fields/:
+    get:
+      operationId: building_materials_bulk_edit_fields_retrieve
+      description: |-
+        The bulk-edit dialog's fields, described as
+        ``/api/editable-fields/`` describes a field.
+      tags:
+      - building-materials
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
+  /api/building-materials/bulk-update/:
+    post:
+      operationId: building_materials_bulk_update_create
+      description: |-
+        Building materials (#648) - what walls and ceilings are made of, with
+        a texture, a colour and a usual thickness. Starts with a few per tenant.
+        Deleting one leaves its walls in place with the plan's material.
+      tags:
+      - building-materials
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BuildingMaterialRequest'
+        required: true
+      security:
+      - apiToken: []
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BuildingMaterial'
+          description: ''
   /api/cabinet-roles/:
     get:
       operationId: cabinet_roles_list
@@ -117339,6 +117622,95 @@ components:
         * `solid` - Solid
         * `dashed` - Dashed
         * `none` - None
+    BuildingMaterial:
+      type: object
+      description: |-
+        What walls and ceilings are made of: a texture the floor plan draws,
+        a colour and a usual thickness.
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        numid:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Per-tenant human-readable number (see NumIdSequence).
+        name:
+          type: string
+          maxLength: 64
+        slug:
+          oneOf:
+          - type: string
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        texture:
+          $ref: '#/components/schemas/TextureEnum'
+        color:
+          type: string
+          maxLength: 7
+        thickness_mm:
+          type: integer
+          maximum: 5000
+          minimum: 5
+          nullable: true
+          description: How thick a wall or ceiling of it is when it has no thickness
+            of its own.
+        description:
+          type: string
+        wall_count:
+          type: integer
+          description: The walls that name it themselves.
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - numid
+      - updated_at
+      - wall_count
+    BuildingMaterialRequest:
+      type: object
+      description: |-
+        What walls and ceilings are made of: a texture the floor plan draws,
+        a colour and a usual thickness.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        slug:
+          oneOf:
+          - type: string
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        texture:
+          $ref: '#/components/schemas/TextureEnum'
+        color:
+          type: string
+          maxLength: 7
+        thickness_mm:
+          type: integer
+          maximum: 5000
+          minimum: 5
+          nullable: true
+          description: How thick a wall or ceiling of it is when it has no thickness
+            of its own.
+        description:
+          type: string
+      required:
+      - name
     BulkCheckNowRequestRequest:
       type: object
       properties:
@@ -133325,6 +133697,24 @@ components:
           maximum: 20000
           minimum: 1000
           description: Room ceiling height, in millimetres.
+        wall_material:
+          type: object
+          additionalProperties: {}
+          description: What a wall with no material of its own is made of.
+          readOnly: true
+        ceiling_material:
+          type: object
+          additionalProperties: {}
+          readOnly: true
+        ceiling_color:
+          type: string
+          maxLength: 7
+        ceiling_thickness_mm:
+          type: integer
+          maximum: 5000
+          minimum: 5
+          nullable: true
+          description: Blank = the material's.
         layout_mode:
           $ref: '#/components/schemas/LayoutModeEnum'
         background_image:
@@ -133440,6 +133830,7 @@ components:
       required:
       - background_image
       - base_map
+      - ceiling_material
       - created_at
       - drawing
       - elevation
@@ -133459,6 +133850,7 @@ components:
       - tags
       - tile_count
       - updated_at
+      - wall_material
     FloorPlanArea:
       type: object
       description: |-
@@ -134164,6 +134556,25 @@ components:
           maximum: 20000
           minimum: 1000
           description: Room ceiling height, in millimetres.
+        wall_material_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        ceiling_material_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        ceiling_color:
+          type: string
+          maxLength: 7
+        ceiling_thickness_mm:
+          type: integer
+          maximum: 5000
+          minimum: 5
+          nullable: true
+          description: Blank = the material's.
         layout_mode:
           $ref: '#/components/schemas/LayoutModeEnum'
         background_opacity:
@@ -134715,7 +135126,12 @@ components:
           maximum: 2000
           minimum: 20
           nullable: true
-          description: Blank = the standard 100 mm.
+          description: Blank = the material's, else 100 mm.
+        material:
+          type: object
+          additionalProperties: {}
+          description: 'Its own material. Null: the plan''s ``wall_material``.'
+          readOnly: true
         color:
           type: string
           maxLength: 7
@@ -134737,6 +135153,7 @@ components:
       required:
       - created_at
       - id
+      - material
       - source_area
       - updated_at
     FloorPlanWallRequest:
@@ -134767,7 +135184,12 @@ components:
           maximum: 2000
           minimum: 20
           nullable: true
-          description: Blank = the standard 100 mm.
+          description: Blank = the material's, else 100 mm.
+        material_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
         color:
           type: string
           maxLength: 7
@@ -147537,6 +147959,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Bookmark'
+    PaginatedBuildingMaterialList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BuildingMaterial'
     PaginatedCabinetList:
       type: object
       required:
@@ -155376,6 +155821,36 @@ components:
           type: integer
           maximum: 2147483647
           minimum: -2147483648
+    PatchedBuildingMaterialRequest:
+      type: object
+      description: |-
+        What walls and ceilings are made of: a texture the floor plan draws,
+        a colour and a usual thickness.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        slug:
+          oneOf:
+          - type: string
+            pattern: ^[-a-zA-Z0-9_]+$
+          - type: string
+            maxLength: 0
+        texture:
+          $ref: '#/components/schemas/TextureEnum'
+        color:
+          type: string
+          maxLength: 7
+        thickness_mm:
+          type: integer
+          maximum: 5000
+          minimum: 5
+          nullable: true
+          description: How thick a wall or ceiling of it is when it has no thickness
+            of its own.
+        description:
+          type: string
     PatchedCabinetRequest:
       type: object
       description: |-
@@ -159199,6 +159674,25 @@ components:
           maximum: 20000
           minimum: 1000
           description: Room ceiling height, in millimetres.
+        wall_material_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        ceiling_material_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
+        ceiling_color:
+          type: string
+          maxLength: 7
+        ceiling_thickness_mm:
+          type: integer
+          maximum: 5000
+          minimum: 5
+          nullable: true
+          description: Blank = the material's.
         layout_mode:
           $ref: '#/components/schemas/LayoutModeEnum'
         background_opacity:
@@ -159447,7 +159941,12 @@ components:
           maximum: 2000
           minimum: 20
           nullable: true
-          description: Blank = the standard 100 mm.
+          description: Blank = the material's, else 100 mm.
+        material_id:
+          type: string
+          format: uuid
+          writeOnly: true
+          nullable: true
         color:
           type: string
           maxLength: 7
@@ -184458,6 +184957,28 @@ components:
           maxLength: 10000
       required:
       - text
+    TextureEnum:
+      enum:
+      - plain
+      - concrete
+      - brick
+      - blocks
+      - drywall
+      - wood
+      - metal
+      - glass
+      - ceiling_tiles
+      type: string
+      description: |-
+        * `plain` - Plain
+        * `concrete` - Concrete
+        * `brick` - Brick
+        * `blocks` - Blocks
+        * `drywall` - Drywall
+        * `wood` - Wood
+        * `metal` - Metal
+        * `glass` - Glass
+        * `ceiling_tiles` - Ceiling tiles
     TimeStyleEnum:
       enum:
       - 24h
